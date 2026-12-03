@@ -140,6 +140,11 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             // The offer needs the bar, even in a layout that otherwise hides it.
             invalidateIntrinsicContentSize(); onHeightChange?(desiredHeight); setNeedsLayout()
             refreshContext()
+            // A short keyboard has no bar, so the menus carry the same offer.
+            updateMenus()
+            if pendingDictation != nil, isCompactHeight {
+                showStatus("Dictation is ready. Open Tools and settings to insert it.", seconds: 6)
+            }
         }
     }
     /// Called once the pending dictation was inserted or discarded.
@@ -698,6 +703,18 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     /// Adds a word from the suggestion bar. In the app's previews it joins
     /// the app's list; in the keyboard it stays in the keyboard's own storage
     /// unless the person turned on saving to the app with Full Access.
+    /// Places or drops dictated text that was waiting for the person's choice.
+    private func resolvePendingDictation(insert: Bool) {
+        guard let text = pendingDictation else { return }
+        if insert {
+            engine.invalidateAutocorrection(); invalidateSwipeContext()
+            engine.document.insert(text)
+        }
+        note(insert ? .dictationInserted : .dictationSkipped)
+        pendingDictation = nil
+        onDictationResolved?()
+    }
+
     private func addWord(_ word: String) {
         guard let cleaned = UserVocabulary.cleaned(word), !engine.vocabulary.contains(cleaned) else { return }
         if isPreview {
@@ -1790,17 +1807,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         case .snippetDone:
             engine.endSnippetSession()
         case .insertDictation:
-            if let text = pendingDictation {
-                engine.invalidateAutocorrection(); invalidateSwipeContext()
-                engine.document.insert(text)
-                note(.dictationInserted)
-            }
-            pendingDictation = nil
-            onDictationResolved?()
+            resolvePendingDictation(insert: true)
         case .discardDictation:
-            pendingDictation = nil
-            note(.dictationSkipped)
-            onDictationResolved?()
+            resolvePendingDictation(insert: false)
         case .finishListening:
             onDictationControl?(true)
         case .cancelListening:
@@ -2528,11 +2537,23 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             quick.append(UIAction(title: "Dictate", image: UIImage(systemName: "mic")) { [weak self] _ in self?.startDictation() })
         }
         let switching = UIMenu(options: .displayInline, children: quick)
+        // Dictated text that is waiting can be placed from the menus too,
+        // which is the only place a short keyboard can offer it.
+        var waiting: [UIMenuElement] = []
+        if pendingDictation != nil {
+            waiting = [UIMenu(options: .displayInline, children: [
+                UIAction(title: "Insert dictation", image: UIImage(systemName: "text.insert")) { [weak self] _ in self?.resolvePendingDictation(insert: true) },
+                UIAction(title: "Discard dictation", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.resolvePendingDictation(insert: false) }
+            ])]
+        }
         let title = isPreview ? "Playground preview" : "Keyboard settings"
-        gearButton.menu = isEditingSnippet ? nil : UIMenu(title: title, children: [switching, editing, suggestions, snippets] + quickSettingsItems)
+        var shared: [UIMenuElement] = waiting
+        shared += [editing, suggestions, snippets]
+        shared += quickSettingsItems
+        gearButton.menu = isEditingSnippet ? nil : UIMenu(title: title, children: [switching] + shared)
         suggestionBar.menuButton.menu = gearButton.menu
         suggestionBar.menuButton.isEnabled = !isEditingSnippet
-        compactSettingsMenu = isEditingSnippet ? nil : UIMenu(title: title, children: [editing, suggestions, snippets] + quickSettingsItems)
+        compactSettingsMenu = isEditingSnippet ? nil : UIMenu(title: title, children: shared)
         for key in rows.flatMap({ $0 }) where key.action == .settings { key.menu = compactSettingsMenu; key.isEnabled = !isEditingSnippet }
     }
 

@@ -76,8 +76,8 @@ struct TrustView: View {
             }
             Section("Between this app and the keyboard") {
                 Text("This app writes your settings, snippets and word lists to a folder the two share on this device. The keyboard reads it.")
-                Text("When you dictate through this app, the text you approve waits in that folder for up to five minutes, is read once by the keyboard, and is then removed.")
-                Text("With Full Access and the “Save added words to the app” switch on, the keyboard writes the words you added to that folder so this app can list them. That is the only thing the keyboard ever writes there.")
+                Text("When you dictate through this app, the text you approve waits in that folder. The keyboard accepts it once, within five minutes. After that it is ignored, and this app deletes it the next time it opens.")
+                Text("With Full Access and the “Save added words to the app” switch on, the keyboard writes the words you added to that folder so this app can list them. That is the only thing the keyboard ever writes there. With Full Access it also deletes dictated text from the folder once it has used it.")
             }
             Section("With Full Access on") {
                 Text("Paste reads the clipboard only at the moment you press the Paste key.")

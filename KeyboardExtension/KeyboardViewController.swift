@@ -249,6 +249,10 @@ final class KeyboardViewController: UIInputViewController {
             UserDefaults.standard.set(pending.request.id.uuidString, forKey: Self.consumedKey)
         }
         UserDefaults.standard.removeObject(forKey: Self.dictationKey)
+        // iOS lets the keyboard delete the app's file only with Full Access.
+        // Without it the text is ignored from here on, and the app deletes
+        // the file the next time it opens.
+        if hasFullAccess { DictationHandoffFile.appGroup()?.remove() }
     }
 
     private func prepareAutocorrection() {

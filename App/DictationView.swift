@@ -12,9 +12,10 @@ struct DictationTicket: Identifiable, Hashable {
 /// Records speech for the keyboard. iOS does not let a keyboard record
 /// without Full Access, so the Dictate key opens this screen. The person
 /// reviews the text, sends it, and returns to the app they were typing in,
-/// where the keyboard inserts it once. Speech is recognized on the device;
-/// the audio is never stored, and the text is removed once it is collected
-/// or five minutes pass.
+/// where the keyboard inserts it once. Speech is recognized on the device and
+/// the audio is never stored. The keyboard accepts the text once, within five
+/// minutes; after that it is ignored, and the app deletes the file the next
+/// time it opens (the keyboard can delete it only with Full Access).
 struct DictationView: View {
     let ticket: DictationTicket
     let handoff: DictationHandoffFile?
@@ -64,7 +65,7 @@ struct DictationView: View {
                     } footer: {
                         Text(handoff == nil
                              ? "This build can’t pass text to the keyboard, so copy it and paste it where you were typing."
-                             : "Speech is recognized on this device. The text waits for the keyboard for up to five minutes and is then removed. A copy stays on this device’s clipboard for five minutes.")
+                             : "Speech is recognized on this device and the audio is not kept. The keyboard accepts the text once, within five minutes. Copy keeps it on this device’s clipboard for five minutes.")
                     }
                 }
             }
@@ -125,7 +126,7 @@ struct DictationView: View {
             }
             .accessibilityIdentifier("dictation.remove")
         } footer: {
-            Text("The text is removed by itself after five minutes, or as soon as the keyboard collects it.")
+            Text("The keyboard accepts the text once, within five minutes. After that it is ignored, and TabForge deletes it the next time this app opens.")
         }
     }
 

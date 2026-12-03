@@ -196,8 +196,9 @@ final class PreferencesStore {
     func eraseTouchAdaptation() { local?.removeObject(forKey: Self.touchKey) }
 
     /// Copies the words added in the keyboard to a file beside the shared
-    /// settings, for the app to merge into its list. This is the keyboard's
-    /// only write to the shared folder. iOS allows it only with Full Access,
+    /// settings, for the app to merge into its list. This is the only thing
+    /// the keyboard writes to the shared folder (it also deletes dictated text
+    /// there once used). iOS allows either only with Full Access,
     /// and the caller makes it only after the person turned the feature on.
     @discardableResult
     func publishSavedWords(_ words: [String]) -> Bool {

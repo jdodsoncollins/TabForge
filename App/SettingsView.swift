@@ -343,7 +343,7 @@ struct SmartInputInfoView: View {
             }
             Section("Voice to code") {
                 Text("Use the microphone in the playground to dictate on device, review the result, and insert it at the cursor. Spoken punctuation such as ‘open brace’, ‘new line’, and ‘tab’ can be converted into code symbols.")
-                Text("The Dictate key on the keyboard opens this app to record, because iOS doesn’t let a keyboard record without Full Access. You review the text, send it, and go back to where you were typing, where the keyboard inserts it once. The text waits on this device for up to five minutes and is then removed.").foregroundStyle(.secondary)
+                Text("The Dictate key on the keyboard opens this app to record, because iOS doesn’t let a keyboard record without Full Access. You review the text, send it, and go back to where you were typing, where the keyboard inserts it once. The keyboard accepts the text within five minutes; after that it is ignored and deleted the next time this app opens.").foregroundStyle(.secondary)
                 Text("iOS’s own dictation key stays available wherever the host shows it. Dictating inside the keyboard itself is a Labs feature that needs Full Access and is not yet proven on every device.").foregroundStyle(.secondary)
             }
             Section("Suggestions & the Everyday style") {

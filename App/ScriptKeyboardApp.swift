@@ -98,7 +98,7 @@ struct AppRootView: View {
         case .labs: LabsView()
         case .fullAccess: FullAccessView()
         case .trust: TrustView()
-        case .deviceChecks: DeviceChecksView(report: report)
+        case .deviceChecks: DeviceChecksView(report: $report)
         }
     }
 

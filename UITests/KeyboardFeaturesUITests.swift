@@ -63,6 +63,17 @@ final class KeyboardFeaturesUITests: XCTestCase {
         reveal(app.buttons["checks.copy"], in: app)
     }
 
+    func testAChecksLinkWhileTheAppIsOpenShowsTheReport() throws {
+        // The keyboard usually opens this link while the app is already running.
+        let app = launch()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
+        let link = try XCTUnwrap(URL(string: "tabforge://checks?v=1&fa=0&shared=readable&ram=7680&clicks=1&build=2.0.0%20(23)&os=27.1&limit=77&used=31&free=46"))
+        app.open(link)
+        XCTAssertTrue(app.navigationBars["Device checks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Full Access: off"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["No report yet."].exists)
+    }
+
     func testAMalformedLinkOpensNothing() {
         let app = launch(link: "tabforge://dictate?request=not-a-number")
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))

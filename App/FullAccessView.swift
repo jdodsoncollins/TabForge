@@ -95,7 +95,9 @@ struct TrustView: View {
 
 /// A report the keyboard sent about the device it runs on.
 struct DeviceChecksView: View {
-    let report: DeviceCheckReport?
+    /// A binding, so a report that arrives while the app is already open shows
+    /// up even when the navigation destination was built before it arrived.
+    @Binding var report: DeviceCheckReport?
     @State private var copied = false
 
     var body: some View {

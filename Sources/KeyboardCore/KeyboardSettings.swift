@@ -86,6 +86,10 @@ public enum ToolbarKey: String, CaseIterable, Sendable {
     case escape, tab, control, option, command, deleteLine, pipe, tilde, backtick, backslash, dollar, left, down, up, right
     /// A globe that switches keyboards, for hosts where iOS's own is hard to find.
     case nextKeyboard
+    /// Opens TabForge to dictate, then inserts the text on return.
+    case dictate
+    /// Pastes the clipboard. iOS allows this in a keyboard only with Full Access.
+    case paste
     public static let defaults: [Self] = [.escape, .control, .option, .command, .deleteLine, .left, .down, .up, .right]
     /// Keeps each toolbar target usable on the narrowest supported phone.
     public static let maximumCount = 10
@@ -107,6 +111,8 @@ public enum ToolbarKey: String, CaseIterable, Sendable {
         case .up: "Up arrow"
         case .right: "Right arrow"
         case .nextKeyboard: "Globe · next keyboard"
+        case .dictate: "Dictate"
+        case .paste: "Paste · needs Full Access"
         }
     }
     /// The literal text for character keys.
@@ -120,6 +126,48 @@ public enum ToolbarKey: String, CaseIterable, Sendable {
         default: nil
         }
     }
+}
+
+/// Which rows the keyboard shows. Code keeps the developer toolbar and symbol
+/// row; Everyday follows Apple's rows, with suggestions in a bar on top.
+public enum KeyboardStyle: String, Codable, CaseIterable, Sendable {
+    case code = "Code", everyday = "Everyday"
+    public var detail: String {
+        switch self {
+        case .code: "Toolbar, symbol row and letters. Built for editors and terminals."
+        case .everyday: "Suggestions, letters and a familiar bottom row. Built for messages and notes."
+        }
+    }
+}
+
+/// Experimental features, all off until turned on. They may change or go away.
+public enum LabFeature: String, CaseIterable, Sendable {
+    case emojiShortcodes, predictiveTargets, autoStyle, keyboardDictation
+
+    public var title: String {
+        switch self {
+        case .emojiShortcodes: "Emoji shortcodes"
+        case .predictiveTargets: "Predictive touch targets"
+        case .autoStyle: "Match the keyboard to the field"
+        case .keyboardDictation: "Dictate inside the keyboard"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .emojiShortcodes: "Type a colon and a name, such as :rocket, and pick the emoji from the suggestion bar."
+        case .predictiveTargets: "Letters that are likely to come next get a slightly larger touch area. Keys never move or change size on screen."
+        case .autoStyle: "Use the Everyday style in message and note fields that ask for sentence capitals, and the Code style elsewhere."
+        case .keyboardDictation: "Record without leaving the app you are typing in. Needs Full Access, enough free memory, and a recent iPhone or iPad. Not yet proven on every device."
+        }
+    }
+}
+
+/// A spoken or typed form and the text to write instead, used after dictation.
+public struct WordReplacement: Codable, Equatable, Sendable {
+    public var heard: String
+    public var write: String
+    public init(heard: String, write: String) { self.heard = heard; self.write = write }
 }
 
 public enum KeyboardHeightMode: String, Codable, CaseIterable, Sendable {
@@ -256,8 +304,81 @@ public struct KeyboardSettings: Codable, Equatable, Sendable {
             fullAccessOptIns = names.isEmpty ? nil : names
         }
     }
+    private var selectedStyle: KeyboardStyle?
+    public var style: KeyboardStyle {
+        get { selectedStyle ?? .code }
+        set { selectedStyle = newValue == .code ? nil : newValue }
+    }
+    private var barVisible: Bool?
+    /// Shows the suggestion bar above the Code style's toolbar. The Everyday
+    /// style always shows it.
+    public var suggestionBar: Bool {
+        get { barVisible ?? false }
+        set { barVisible = newValue ? true : nil }
+    }
+    private var wordPairs: Bool?
+    /// Uses the word before the cursor to rank corrections and offer next
+    /// words. Skipped automatically when memory is short.
+    public var contextPrediction: Bool {
+        get { wordPairs ?? true }
+        set { wordPairs = newValue ? nil : false }
+    }
+    private var vocabularyTerms: [String]?
+    /// Words the person added. They are never corrected, and their capitals
+    /// are restored when typed in lowercase.
+    public var vocabulary: [String] {
+        get { vocabularyTerms ?? [] }
+        set {
+            let cleaned = UserVocabulary(newValue).terms
+            vocabularyTerms = cleaned.isEmpty ? nil : cleaned
+        }
+    }
+    private var starterTerms: Bool?
+    /// Includes TabForge's built-in list of programming terms.
+    public var starterVocabulary: Bool {
+        get { starterTerms ?? true }
+        set { starterTerms = newValue ? nil : false }
+    }
+    private var replacementPairs: [WordReplacement]?
+    /// Applied to dictated text in the companion app.
+    public var replacements: [WordReplacement] {
+        get { replacementPairs ?? [] }
+        set { replacementPairs = newValue.isEmpty ? nil : Array(newValue.prefix(WordsFile.maximumReplacements)) }
+    }
+    private var pullGestures: Bool?
+    /// Pulling down on a letter key runs its shortcut.
+    public var keyGestures: Bool {
+        get { pullGestures ?? true }
+        set { pullGestures = newValue ? nil : false }
+    }
+    private var gestureMap: [String: String]?
+    /// Letters whose pull-down action differs from the default, as
+    /// `GestureAction` raw strings keyed by lowercase letter.
+    public var gestureOverrides: [String: String] {
+        get { gestureMap ?? [:] }
+        set {
+            let valid = newValue.filter { KeyGestureMap.letters.contains($0.key) && GestureAction(rawValue: $0.value) != nil }
+            gestureMap = valid.isEmpty ? nil : valid
+        }
+    }
+    private var barCalculator: Bool?
+    /// Offers the result of arithmetic typed before the cursor in the bar.
+    public var calculator: Bool {
+        get { barCalculator ?? true }
+        set { barCalculator = newValue ? nil : false }
+    }
+    private var labFeatures: [String]?
+    public var labs: Set<LabFeature> {
+        get { Set((labFeatures ?? []).compactMap(LabFeature.init(rawValue:))) }
+        set {
+            let names = LabFeature.allCases.filter(newValue.contains).map(\.rawValue)
+            labFeatures = names.isEmpty ? nil : names
+        }
+    }
     public init() {}
     public var smartEditingEnabled: Bool { compatibility == .editor }
+    /// Whether the suggestion bar is part of the layout.
+    public var showsSuggestionBar: Bool { style == .everyday || suggestionBar }
 
     /// Records saved before settings were shared gave the built-in snippets a
     /// new random ID on every launch. Matching them by name and text lets the

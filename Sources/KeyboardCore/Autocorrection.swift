@@ -42,7 +42,33 @@ enum AutocorrectionPolicy {
         return word
     }
 
+    /// The word before the one being corrected, in lowercase, when only
+    /// spaces separate them. Punctuation or a line break starts afresh.
+    static func previousWord(before context: some StringProtocol) -> String? {
+        let trimmed = context.reversed().drop { $0 == " " }
+        guard trimmed.count < context.count else { return nil }
+        let word = String(trimmed.prefix { isASCIILetter($0) || $0 == "'" }.reversed())
+        guard (1...32).contains(word.count), word.allSatisfy(isASCIILetter) else { return nil }
+        if let boundary = trimmed.dropFirst(word.count).first, !boundary.isWhitespace { return nil }
+        return word.lowercased()
+    }
+
+    /// Accepts two words in place of one only when the letters are the same
+    /// apart from the added space and at most one changed letter.
+    private static func splitCorrection(_ proposed: String, for word: String) -> String? {
+        let parts = proposed.split(separator: " ", omittingEmptySubsequences: false).map { $0.lowercased() }
+        guard parts.count == 2, proposed.count <= 33,
+              parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(isASCIILetter) }),
+              parts.joined().count == word.count,
+              zip(parts.joined(), word.lowercased()).filter({ $0 != $1 }).count <= 1 else { return nil }
+        var first = parts[0] == "i" ? "I" : parts[0]
+        let second = parts[1] == "i" ? "I" : parts[1]
+        if word.first?.isUppercase == true { first = first.prefix(1).uppercased() + first.dropFirst() }
+        return first + " " + second
+    }
+
     static func correction(_ proposed: String, for word: String) -> String? {
+        if proposed.contains(" ") { return splitCorrection(proposed, for: word) }
         guard (3...32).contains(proposed.count), proposed.allSatisfy(isASCIILetter), hasOrdinaryCase(proposed) else { return nil }
         let lower = proposed.lowercased()
         guard lower != word.lowercased(), !keywords.contains(lower),
@@ -129,11 +155,22 @@ extension EditingEngine {
             trackedWord: tracked
         ) else { return false }
         if let rejected, rejected.original == word, matches(rejected, suffix: word) { return false }
-        // Tap points are meaningful only when this keyboard typed the whole word.
-        correctionTouches = tracked == word ? typedWord.flatMap { $0.touches.count == word.count ? $0.touches : nil } ?? [] : []
-        defer { correctionTouches = [] }
-        guard let proposed = correctionProvider?(word),
-              let corrected = AutocorrectionPolicy.correction(proposed, for: word) else { return false }
+        // A correction the person has undone twice is not offered again.
+        if declinedCorrections[word.lowercased(), default: 0] >= 2 { return false }
+        let corrected: String
+        if vocabulary.contains(word) {
+            // The person's own words are never respelled; only their capitals return.
+            guard let cased = vocabulary.preferredCasing(for: word) else { return false }
+            corrected = cased
+        } else {
+            // Tap points are meaningful only when this keyboard typed the whole word.
+            correctionTouches = tracked == word ? typedWord.flatMap { $0.touches.count == word.count ? $0.touches : nil } ?? [] : []
+            correctionPreviousWord = AutocorrectionPolicy.previousWord(before: before.dropLast(word.count))
+            defer { correctionTouches = []; correctionPreviousWord = nil }
+            guard let proposed = correctionProvider?(word),
+                  let accepted = AutocorrectionPolicy.correction(proposed, for: word) else { return false }
+            corrected = accepted
+        }
         let record = AutocorrectionState.Word(
             original: word, corrected: corrected,
             leftAnchor: String(before.dropLast(word.count).suffix(AutocorrectionPolicy.anchorLimit)),
@@ -158,8 +195,14 @@ extension EditingEngine {
         // Backspacing a correction rejects that particular guess. A following
         // space keeps the spelling the user explicitly restored.
         if matches(record, suffix: record.original) { autocorrectionState.rejected = record }
+        if declinedCorrections.count >= 64 { declinedCorrections.removeAll() }
+        declinedCorrections[record.original.lowercased(), default: 0] += 1
         return true
     }
+
+    /// Forgets which corrections were undone. Called when the keyboard
+    /// releases its transient state.
+    public func forgetDeclinedCorrections() { declinedCorrections.removeAll() }
 
     func prepareAutocorrectionTracking(for text: String, touch: SwipePoint?) -> AutocorrectionState.Word? {
         let previous = autocorrectionState.typedWord

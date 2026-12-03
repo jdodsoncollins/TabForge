@@ -1,4 +1,5 @@
 import SwiftUI
+import KeyboardCore
 @preconcurrency import Speech
 @preconcurrency import AVFoundation
 
@@ -233,24 +234,5 @@ struct VoiceCodeView: View {
             .onDisappear { recorder.cancel() }
             .onChange(of: scenePhase) { _, phase in if phase != .active { recorder.cancel() } }
         }
-    }
-}
-
-enum SpokenCode {
-    static func convert(_ text: String) -> String {
-        let symbols: [(String, String)] = [
-            ("open angle bracket", "<"), ("close angle bracket", ">"),
-            ("open square bracket", "["), ("close square bracket", "]"),
-            ("open parenthesis", "("), ("close parenthesis", ")"),
-            ("open bracket", "["), ("close bracket", "]"),
-            ("open brace", "{"), ("close brace", "}"),
-            ("double quote", "\""), ("single quote", "'"),
-            ("new line", "\n"), ("semicolon", ";"), ("colon", ":"),
-            ("underscore", "_"), ("backtick", "`"), ("equals", "="),
-            ("ampersand", "&"), ("pipe", "|"), ("tab", "\t")
-        ]
-        return symbols.reduce(text) { result, entry in
-            result.replacingOccurrences(of: "\\b" + entry.0 + "\\b", with: entry.1, options: [.regularExpression, .caseInsensitive])
-        }.replacingOccurrences(of: " *\n *", with: "\n", options: .regularExpression)
     }
 }

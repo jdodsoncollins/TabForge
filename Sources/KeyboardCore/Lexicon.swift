@@ -197,4 +197,24 @@ public final class Lexicon: Sendable {
         best.sort { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
         return best.prefix(limit).map { string(at: $0.0) }
     }
+
+    private static let weightTable: [Double] = (0...255).map { pow(10, Double($0) / 10 - 4) }
+
+    /// Relative likelihood of each letter a–z following `prefix`, from the
+    /// frequencies of the listed words that begin with it.
+    public func nextLetterWeights(prefix: String) -> [Double] {
+        var weights = [Double](repeating: 0, count: 26)
+        let key = Array(prefix.lowercased().utf8)
+        guard (1...31).contains(key.count), key.allSatisfy({ (97...122).contains($0) }) else { return weights }
+        var index = lowerBound(key)
+        while index < count, word(at: index).starts(with: key) {
+            if length(at: index) > key.count {
+                let slice = word(at: index)
+                let letter = slice[slice.startIndex + key.count]
+                weights[Int(letter - 97)] += Self.weightTable[Int(frequencies[index] == 0 ? UInt8(Self.unmeasuredZipf * 10) : frequencies[index])]
+            }
+            index += 1
+        }
+        return weights
+    }
 }

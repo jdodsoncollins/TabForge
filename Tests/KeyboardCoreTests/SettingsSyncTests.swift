@@ -206,8 +206,15 @@ struct SettingsSyncTests {
 }
 
 struct KeyboardCapabilitiesTests {
-    @Test func fullAccessIsNotRequested() {
-        #expect(!KeyboardCapabilities.requestsFullAccess)
+    /// 2.0 asks for Full Access as an option. The hosted tests check that the
+    /// keyboard's Info.plist says the same.
+    @Test func fullAccessIsRequestedButEveryFeatureStartsOff() {
+        #expect(KeyboardCapabilities.requestsFullAccess)
+        #expect(KeyboardSettings().enabledFullAccessFeatures.isEmpty)
+        #expect(SettingsFields.localOnly.contains("fullAccessOptIns"))
+        for feature in FullAccessFeature.allCases {
+            #expect(!feature.title.isEmpty && !feature.detail.isEmpty && feature.access.hasPrefix("Uses: "))
+        }
     }
 
     @Test func fullAccessFeaturesStayOffUntilChosen() throws {

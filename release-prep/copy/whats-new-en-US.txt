@@ -4,6 +4,6 @@ For code: pull down on a letter to run a shortcut, hold the space bar still to m
 
 Dictate: the mic key opens the TabForge app, which records with on-device recognition. Review the text, send it to the keyboard, and it is inserted when you go back.
 
-Full Access is now optional. Everything works without it. If you allow it, haptic feedback, a Paste key, saving words you add in the keyboard to the app, and experimental dictation inside the keyboard each have their own switch, all off until you turn them on. The keyboard still makes no network requests, and nothing you type leaves your device.
+Full Access is now optional, and the keyboard works without it. If you allow it, haptic feedback, a Paste key, saving words you add in the keyboard to the app, and experimental dictation inside the keyboard each have their own switch, all off until you turn them on. The keyboard still makes no network requests, and nothing you type leaves your device.
 
 The app has new screens for typing options, your words, pull-down shortcuts, Labs, Full Access and device checks.

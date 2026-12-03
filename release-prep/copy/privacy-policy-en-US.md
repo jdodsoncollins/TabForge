@@ -13,7 +13,7 @@ Version 2.0.0 adds an optional Full Access request with a separate switch for ea
 ## At a Glance
 
 - **Nothing is collected.** TabForge has no servers, analytics, advertising, or accounts, and never sends your typing, snippets, drafts, speech, or usage information to the developer or third parties. Text leaves only through the apps and shares you choose. Its App Store privacy label is Data Not Collected.
-- **Full Access is optional.** From version 2.0.0 the keyboard asks iOS for Full Access as an option. Typing, the suggestion bar, autocorrect, swipe, snippets, shortcuts, themes, and dictation through the companion app all work without it. Allowing it turns nothing on: each feature that uses it has its own switch, off until you turn it on. The keyboard makes no network requests either way.
+- **Full Access is optional.** From version 2.0.0 the keyboard asks iOS for Full Access as an option. Typing, the suggestion bar, autocorrect, swipe, snippets, shortcuts, and themes all work without it. Allowing it turns nothing on: each feature that uses it has its own switch, off until you turn it on. The keyboard makes no network requests either way.
 - **What is saved stays on your device.** Keyboard preferences, custom snippets, your word list, the playground draft, and, only if you turn on Learn my tap positions, average tap offsets for each letter key. Each stays on the device, in the keyboard's or app's own storage or in a container the two share there, and is never uploaded. Device backups you set up may include it.
 - **Typing context is temporary.** Text around the cursor, the tap points of the word you are typing, swipe traces, and what the suggestion bar shows are used in memory on the device and never saved.
 - **Speech is recognized on the device.** Dictation and Voice to code require Apple's on-device recognition and never fall back to a cloud service. Recordings are not saved.
@@ -75,7 +75,7 @@ Those legacy records may remain under iOS storage and backup rules. Removing the
 
 ## Full Access and the Shared Container
 
-From version 2.0.0 the keyboard asks iOS for Full Access as an option. It stays off unless you turn it on in the Settings app, and typing, the suggestion bar, autocorrect, swipe, snippets, shortcuts, themes, key click sounds, shared settings, and dictation through the companion app all work without it. iOS shows every keyboard that asks for Full Access the same warning, that the developer could transmit what you type. TabForge's keyboard makes no network requests with or without Full Access, contains no analytics, and does not store or send your typing.
+From version 2.0.0 the keyboard asks iOS for Full Access as an option. It stays off unless you turn it on in the Settings app, and typing, the suggestion bar, autocorrect, swipe, snippets, shortcuts, themes, key click sounds, and shared settings all work without it. iOS shows every keyboard that asks for Full Access the same warning, that the developer could transmit what you type. TabForge's keyboard makes no network requests with or without Full Access, contains no analytics, and does not store or send your typing.
 
 Allowing Full Access turns nothing on. Each feature that uses it has its own switch in the keyboard's gear menu, off by default, and that choice is never taken from the shared file:
 
@@ -96,7 +96,7 @@ Version note: version 1.2.0 and earlier do not request Full Access, and their ke
 
 From version 2.0.0 the keyboard can open the companion app when you press Dictate, or when you choose a link in the gear menu, such as your word list, the Full Access explanation, or sending a diagnostics report. A link carries only the screen to show, a random request number, or the measurements described under Diagnostics and Reports. It never carries typed text, and the app treats every link as untrusted.
 
-iOS documents no way for a keyboard to open its app, so this may not work in every app you type into; the keyboard then says so and nothing else happens. Version 1.2.0 and earlier do not open the companion app from the keyboard.
+iOS documents no way for a keyboard to open its app, and recent versions of iOS may allow it only when Full Access is on, so this may not work everywhere. When it does not, the keyboard says so and nothing else happens; you can still dictate in the app and copy the text. Version 1.2.0 and earlier do not open the companion app from the keyboard.
 
 ## Dictation, Voice to Code, and Writing Tools
 

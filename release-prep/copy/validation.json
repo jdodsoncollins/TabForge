@@ -25,8 +25,8 @@
       "valid": true
     },
     "description": {
-      "characters": 3994,
-      "utf8Bytes": 3995,
+      "characters": 3995,
+      "utf8Bytes": 3996,
       "limit": 4000,
       "limitUnit": "characters",
       "valid": true
@@ -39,15 +39,15 @@
       "valid": true
     },
     "reviewNotes": {
-      "characters": 3757,
-      "utf8Bytes": 3758,
+      "characters": 3851,
+      "utf8Bytes": 3852,
       "limit": 4000,
       "limitUnit": "characters",
       "valid": true
     },
     "whatsNew": {
-      "characters": 1252,
-      "utf8Bytes": 1252,
+      "characters": 1258,
+      "utf8Bytes": 1258,
       "limit": 4000,
       "limitUnit": "characters",
       "valid": true

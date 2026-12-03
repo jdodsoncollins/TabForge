@@ -23,8 +23,19 @@ struct ProseInputTests {
         #expect(KeyAlternates.alternates(for: "P") == ["0"])
         #expect(KeyAlternates.alternates(for: "=").first == "==")
         #expect(KeyAlternates.alternates(for: ".").first == ",")
-        #expect(KeyAlternates.alternates(for: "a").isEmpty)
         #expect(KeyAlternates.alternates(for: "{").isEmpty)
+        #expect(KeyAlternates.alternates(for: "x").isEmpty)
+    }
+
+    @Test func heldLettersOfferAccentsAfterAnyDigit() {
+        #expect(KeyAlternates.alternates(for: "a").first == "à")
+        #expect(KeyAlternates.alternates(for: "e").prefix(2) == ["3", "é"])
+        #expect(KeyAlternates.alternates(for: "E").prefix(2) == ["3", "É"])
+        #expect(KeyAlternates.alternates(for: "n") == ["ñ", "ń"])
+        #expect(KeyAlternates.alternates(for: "S").contains("ß"))
+        for letter in "abcdefghijklmnopqrstuvwxyz" {
+            #expect(KeyAlternates.alternates(for: String(letter)).count <= KeyAlternates.maximumCount)
+        }
     }
 
     @Test func toolbarKeysKeepTheirFixedOrderAndOlderRecordsKeepDefaults() throws {

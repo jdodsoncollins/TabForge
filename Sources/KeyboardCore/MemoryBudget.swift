@@ -51,3 +51,82 @@ public enum MemoryBudget {
         return measured
     }
 }
+
+/// One measurement of this process's memory, taken by the platform layer.
+public struct MemoryReading: Equatable, Sendable {
+    /// Memory the system says this process may still use; nil or zero when unknown.
+    public var available: UInt64?
+    /// This process's current footprint, if known.
+    public var footprint: UInt64?
+    /// Device RAM, or zero if unknown.
+    public var physicalMemory: UInt64
+
+    public init(available: UInt64?, footprint: UInt64?, physicalMemory: UInt64) {
+        self.available = available; self.footprint = footprint; self.physicalMemory = physicalMemory
+    }
+
+    /// The limit iOS appears to apply to this process: what it uses plus what
+    /// it may still use. Apple does not publish the number, and it differs by
+    /// device and system version, so this is measured rather than assumed.
+    public var measuredLimit: UInt64? {
+        guard let available, available > 0, let footprint else { return nil }
+        return available + footprint
+    }
+
+    /// Memory this process can still take before reaching its limit.
+    public var headroom: UInt64? {
+        if let available, available > 0 { return available }
+        guard let footprint else { return nil }
+        return MemoryBudget.assumedLimit > footprint ? MemoryBudget.assumedLimit - footprint : 0
+    }
+
+    public var tier: LanguageFeatureTier {
+        MemoryBudget.tier(available: available, footprint: footprint, physicalMemory: physicalMemory)
+    }
+
+    /// A short line for the diagnostics menu. Contains only numbers.
+    public var summary: String {
+        func megabytes(_ bytes: UInt64) -> String { "\(Int((Double(bytes) / 1_048_576).rounded())) MB" }
+        var parts: [String] = []
+        if let footprint { parts.append("using \(megabytes(footprint))") }
+        if let available, available > 0 { parts.append("\(megabytes(available)) free") }
+        if let measuredLimit { parts.append("limit about \(megabytes(measuredLimit))") }
+        return parts.isEmpty ? "Memory: not reported" : "Memory: " + parts.joined(separator: ", ")
+    }
+}
+
+/// Optional features that take memory. Each is loaded only when the current
+/// reading leaves enough room, and released first when the system warns.
+public enum MemoryFeature: String, CaseIterable, Sendable {
+    case wordList, wordPairs, emoji, swipe, dictation
+
+    /// Free memory to keep before turning the feature on.
+    public var headroom: UInt64 {
+        switch self {
+        case .wordList: MemoryBudget.standardHeadroom
+        case .emoji: 10 << 20
+        case .wordPairs: 12 << 20
+        case .swipe: MemoryBudget.fullHeadroom
+        case .dictation: 40 << 20
+        }
+    }
+
+    /// Devices with less RAM than this skip the feature.
+    public var minimumPhysicalMemory: UInt64 {
+        switch self {
+        case .wordList, .wordPairs, .emoji: 0
+        case .swipe: MemoryBudget.swipeMinimumPhysicalMemory
+        case .dictation: 5 << 30
+        }
+    }
+}
+
+extension MemoryBudget {
+    /// Whether the feature fits right now. An unknown reading allows the
+    /// light features and refuses dictation, which is too large to guess about.
+    public static func allows(_ feature: MemoryFeature, reading: MemoryReading) -> Bool {
+        if reading.physicalMemory > 0, reading.physicalMemory < feature.minimumPhysicalMemory { return false }
+        guard let headroom = reading.headroom else { return feature != .dictation }
+        return headroom >= feature.headroom
+    }
+}

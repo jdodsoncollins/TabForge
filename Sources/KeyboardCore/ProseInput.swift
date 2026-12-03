@@ -47,7 +47,24 @@ public enum KeyAlternates {
         "$": ["${", "$("]
     ]
 
+    private static let accents: [String: [String]] = [
+        "a": ["à", "á", "â", "ä", "æ", "ã", "å"], "c": ["ç", "ć", "č"], "e": ["é", "è", "ê", "ë", "ē", "ę"],
+        "i": ["í", "î", "ï", "ì", "ī"], "l": ["ł"], "n": ["ñ", "ń"], "o": ["ó", "ô", "ö", "ò", "œ", "ø", "õ"],
+        "s": ["ß", "ś", "š"], "u": ["ú", "û", "ü", "ù", "ū"], "y": ["ÿ", "ý"], "z": ["ž", "ź", "ż"]
+    ]
+    /// The widest set a narrow phone's popup can show.
+    public static let maximumCount = 8
+
+    /// A top-row letter offers its digit first, as before. Letters then offer
+    /// their accented forms, in the case of the key.
     public static func alternates(for text: String) -> [String] {
-        digits[text.lowercased()] ?? symbols[text] ?? []
+        let lower = text.lowercased()
+        if let symbol = symbols[text] { return symbol }
+        var result = digits[lower] ?? []
+        if let marks = accents[lower] {
+            let uppercase = text != lower
+            result += marks.map { uppercase && $0 != "ß" ? $0.uppercased() : $0 }
+        }
+        return Array(result.prefix(maximumCount))
     }
 }

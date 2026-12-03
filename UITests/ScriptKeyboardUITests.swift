@@ -265,8 +265,9 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertTrue(settings.isHittable)
         XCTAssertEqual(surface.frame.height, height, accuracy: 1)
         settings.tap()
-        XCTAssertTrue(app.buttons["Keyboard height"].waitForExistence(timeout: 5))
-        app.buttons["Keyboard height"].tap()
+        // 2.0 puts Keyboard style first, so in a short landscape window this
+        // menu scrolls before Keyboard height comes into view.
+        tapMenuOption("Keyboard height", app: app)
         XCTAssertTrue(app.buttons["Automatic"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Compact"].exists)
         app.buttons["Compact"].tap()
@@ -316,7 +317,7 @@ final class ScriptKeyboardUITests: XCTestCase {
         // UI tests share settings through a temporary file, as a signed build does through its App Group.
         let sharing = app.staticTexts["settings.sharingStatus"]
         XCTAssertTrue(sharing.waitForExistence(timeout: 5))
-        XCTAssertTrue(sharing.label.hasPrefix("Change settings and snippets with the gear"))
+        XCTAssertTrue(sharing.label.hasPrefix("Change settings, words and snippets here"))
     }
 
     func testLocalSnippetEditorSavesSeparatelyFromInsertion() {
@@ -378,9 +379,10 @@ final class ScriptKeyboardUITests: XCTestCase {
         credits.name = accessibilityText ? "Built-with-largest-text" : "Built-with"
         credits.lifetime = .keepAlways
         add(credits)
-        for id in ["uikit", "speech"] {
+        for id in ["uikit", "speech", "gemoji", "hex", "webkit"] {
             scrollToVisible(element("settings.attribution.\(id)"), in: scroller, app: app)
         }
+        XCTAssertTrue(element("settings.attribution.hex").label.contains("Christopher Langton"))
         let creator = element("settings.creator")
         scrollToVisible(creator, in: scroller, app: app)
         XCTAssertTrue(creator.label.contains("Jeremy Collins"))

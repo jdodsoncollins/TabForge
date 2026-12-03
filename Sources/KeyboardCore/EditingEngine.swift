@@ -16,10 +16,22 @@ public final class EditingEngine {
     /// Tap points for the word being passed to `correctionProvider`, one per
     /// letter, or empty. Set only for the duration of that call.
     public internal(set) var correctionTouches: [SwipePoint?] = []
+    /// The word before the one being passed to `correctionProvider`, in
+    /// lowercase, when they share a sentence. Set only for that call.
+    public internal(set) var correctionPreviousWord: String?
     /// Bundled words for English suggestions. Optional so the keyboard can run
     /// without it when memory is short.
     public var lexicon: Lexicon?
+    /// Bundled word pairs, for context-aware correction and next-word
+    /// suggestions. Optional for the same reason.
+    public var wordPairs: WordPairModel?
+    /// Words that are never corrected and whose capitals are restored.
+    public var vocabulary = UserVocabulary()
     var autocorrectionState = AutocorrectionState()
+    var snippetSession: SnippetSession?
+    /// Words whose correction the person undid, by lowercase spelling. Kept in
+    /// memory only, bounded, and cleared with `forgetDeclinedCorrections()`.
+    var declinedCorrections: [String: Int] = [:]
     private let pairs = ["{": "}", "[": "]", "(": ")", "\"": "\"", "'": "'", "`": "`"]
     public init(document: any TextDocument, settings: KeyboardSettings = .init()) {
         self.document = document; self.settings = settings
@@ -114,6 +126,7 @@ public final class EditingEngine {
     }
 
     public func tab() {
+        if advanceSnippet() { return }
         invalidateAutocorrection()
         guard settings.smartEditingEnabled else { document.insert("\t"); return }
         if let selected = document.selectedText, selected.contains("\n") { indent(); return }
@@ -183,6 +196,10 @@ public final class EditingEngine {
     public var identifierPrefix: String {
         String((document.before ?? "").reversed().prefix(while: { $0.isLetter || $0.isNumber || $0 == "_" }).reversed())
     }
+
+    /// Everyday writing rather than code: the Everyday style, in an editor.
+    private var writesProse: Bool { settings.style == .everyday }
+
     public var completions: [String] {
         guard settings.suggestions, settings.smartEditingEnabled else { return [] }
         // Bound work even when a host exposes an entire large source file. Never
@@ -190,22 +207,70 @@ public final class EditingEngine {
         let context = document.contextBeforeInput(maximumCharacters: DocumentVocabulary.contextBefore) ?? ""
         let prefix = String(context.reversed().prefix(while: { $0.isLetter || $0.isNumber || $0 == "_" }).reversed())
         guard prefix.count <= 128 else { return [] }
-        guard !prefix.isEmpty else { return Array(settings.language.keywords.prefix(3)) }
-        // Keywords first, then the document's own names by use, then English
-        // words when prose autocorrect is on and the bundled list is loaded.
+        guard !prefix.isEmpty else {
+            return writesProse ? nextWords(after: context) : Array(settings.language.keywords.prefix(3))
+        }
+        // Code: keywords first, then the document's own names by use, then
+        // English words when prose autocorrect is on and the list is loaded.
+        // Everyday: words that follow the previous word, then the rest.
         let local = DocumentVocabulary(before: context).completions(prefix: prefix, limit: 3)
-        let english = settings.autocorrectProse && prefix.count >= 2 && prefix.allSatisfy({ $0.isASCII && $0.isLowercase })
-            ? lexicon?.completions(prefix: prefix, limit: 3) ?? [] : []
+        let lowercasePrefix = prefix.allSatisfy({ $0.isASCII && $0.isLowercase })
+        let capitalizedPrefix = !lowercasePrefix && prefix.first?.isUppercase == true
+            && prefix.dropFirst().allSatisfy({ $0.isASCII && $0.isLowercase }) && prefix.first?.isASCII == true
+        var english: [String] = []
+        if (settings.autocorrectProse || writesProse), prefix.count >= (writesProse ? 1 : 2), lowercasePrefix || capitalizedPrefix {
+            let folded = prefix.lowercased()
+            if settings.contextPrediction, let wordPairs,
+               let previous = AutocorrectionPolicy.previousWord(before: context.dropLast(prefix.count)) {
+                english += wordPairs.successors(of: previous, prefix: folded, limit: 3)
+            }
+            english += vocabulary.terms.filter { $0.lowercased().hasPrefix(folded) && $0.count > folded.count }.prefix(2)
+            if folded.count >= 2 { english += lexicon?.completions(prefix: folded, limit: 3) ?? [] }
+            if capitalizedPrefix {
+                english = english.map { $0 == $0.lowercased() ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }
+            }
+        }
         var seen = Set<String>()
         let foldedPrefix = prefix.lowercased()
         var result: [String] = []
-        for word in settings.language.keywords + local + english {
+        let ordered = writesProse ? english + local : settings.language.keywords + local + english
+        for word in ordered {
             if word.count > prefix.count, word.lowercased().hasPrefix(foldedPrefix), seen.insert(word.lowercased()).inserted {
                 result.append(word)
                 if result.count == 3 { break }
             }
         }
         return result
+    }
+
+    /// Up to three words that often follow the one before the cursor.
+    private func nextWords(after context: String) -> [String] {
+        guard settings.contextPrediction, let wordPairs, context.last == " ",
+              let previous = AutocorrectionPolicy.previousWord(before: context) else { return [] }
+        return wordPairs.successors(of: previous, limit: 3).map { $0 == "i" ? "I" : $0 }
+    }
+
+    /// Relative likelihood of each letter a–z being typed next, from the
+    /// word so far and the word before it. Nil when nothing useful is known.
+    public func nextLetterWeights() -> [Double]? {
+        guard settings.smartEditingEnabled,
+              let context = document.contextBeforeInput(maximumCharacters: 64) else { return nil }
+        let prefix = String(context.reversed().prefix(while: AutocorrectionPolicy.isASCIILetter).reversed()).lowercased()
+        guard prefix.count <= 24 else { return nil }
+        if let boundary = context.dropLast(prefix.count).last, boundary.isLetter || boundary.isNumber || boundary == "_" { return nil }
+        var weights = [Double](repeating: 0, count: 26)
+        if !prefix.isEmpty, let lexicon { weights = lexicon.nextLetterWeights(prefix: prefix) }
+        if settings.contextPrediction, let wordPairs,
+           let previous = AutocorrectionPolicy.previousWord(before: context.dropLast(prefix.count)) {
+            let contextual = wordPairs.nextLetterWeights(previous: previous, prefix: prefix)
+            let total = weights.reduce(0, +), contextTotal = contextual.reduce(0, +)
+            if contextTotal > 0 {
+                // Give the two sources equal say, whatever their raw scales.
+                let scale = total > 0 ? total / contextTotal : 1
+                for index in 0..<26 { weights[index] += contextual[index] * scale }
+            }
+        }
+        return weights.contains { $0 > 0 } ? weights : nil
     }
 
     /// Words around the cursor from bounded host context, for correction and
@@ -216,10 +281,12 @@ public final class EditingEngine {
         return DocumentVocabulary(
             before: before, after: document.contextAfterInput(maximumCharacters: DocumentVocabulary.contextAfter) ?? "")
     }
+    /// Replaces the word being typed. In the Everyday style a space follows,
+    /// as on the system keyboard.
     public func complete(_ word: String) {
         invalidateAutocorrection()
         guard settings.smartEditingEnabled, document.before != nil else { return }
         for _ in identifierPrefix { document.deleteBackward() }
-        document.insert(word)
+        document.insert(writesProse ? word + " " : word)
     }
 }

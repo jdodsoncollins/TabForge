@@ -12,6 +12,18 @@ private enum KeyAction: Equatable {
     case navigation(NavigationKey)
     case line
     case function, modifier(KeyboardModifiers), settings, symbolPage
+    case dictate, paste
+}
+
+/// What the suggestion bar's entries do when picked.
+private enum BarEntry: Equatable {
+    case completion(String), swipe(String)
+    case emoji(query: String, alias: String, emoji: String)
+    case calculation(value: String, result: Calculator.Result)
+    case addWord(String), revert(original: String)
+    case snippetNext(SnippetHint), snippetDone
+    case insertDictation, discardDictation
+    case finishListening(String), cancelListening
 }
 
 @MainActor
@@ -19,6 +31,8 @@ private final class KeyButton: UIButton {
     let action: KeyAction
     let weight: CGFloat
     var touchFrame = CGRect.zero
+    /// The touch area from layout alone, before any predictive adjustment.
+    var baseTouchFrame = CGRect.zero
     /// Where the current touch began, in the keyboard view's coordinates.
     private(set) var touchDownPoint: CGPoint?
     let legend = UILabel()
@@ -112,6 +126,58 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     var onNextKeyboard: (() -> Void)?
     var onInputModeEvent: ((UIView, UIEvent) -> Void)?
     var onOpenSettings: (() -> Void)?
+    /// Opens the companion app at a route. Only the extension supplies this.
+    var onOpenLink: ((TabForgeLink) -> Void)?
+    /// Starts dictation. The extension hands off to the app or records itself.
+    var onDictate: (() -> Void)?
+    /// A word was added from the bar; the extension may copy it to the app.
+    var onWordsChanged: (([String]) -> Void)?
+    /// Dictated text waiting for the person to place it, when it could not be
+    /// inserted where the request began. Held in memory only.
+    var pendingDictation: String? {
+        didSet {
+            guard oldValue != pendingDictation else { return }
+            // The offer needs the bar, even in a layout that otherwise hides it.
+            invalidateIntrinsicContentSize(); onHeightChange?(desiredHeight); setNeedsLayout()
+            refreshContext()
+            // A short keyboard has no bar, so the menus carry the same offer.
+            updateMenus()
+            if pendingDictation != nil, isCompactHeight {
+                showStatus("Dictation is ready. Open Tools and settings to insert it.", seconds: 6)
+            }
+        }
+    }
+    /// Called once the pending dictation was inserted or discarded.
+    var onDictationResolved: (() -> Void)?
+    /// Set while the keyboard itself is listening (a Labs feature): a short
+    /// state such as "Listening". The bar then offers Done and Cancel.
+    var dictationStatus: String? {
+        didSet {
+            guard oldValue != dictationStatus else { return }
+            invalidateIntrinsicContentSize(); onHeightChange?(desiredHeight); setNeedsLayout()
+            refreshContext()
+        }
+    }
+    /// Done (true) or Cancel (false) was chosen while listening.
+    var onDictationControl: ((Bool) -> Void)?
+    /// Whether dictation may record in the keyboard right now: the Labs
+    /// option, Full Access with its own switch, and enough free memory.
+    var canDictateInKeyboard: Bool {
+        !isPreview && preferences.settings.labs.contains(.keyboardDictation)
+            && capabilities.allows(.dictation, in: preferences.settings)
+            && MemoryBudget.allows(.dictation, reading: MemoryProbe.reading())
+    }
+    /// Places dictated text at the cursor.
+    func insertDictated(_ text: String) {
+        guard !isEditingSnippet, !text.isEmpty else { return }
+        engine.invalidateAutocorrection(); invalidateSwipeContext()
+        engine.document.insert(text)
+        note(.dictationInserted)
+        updateAutoCapitalization(); refreshContext()
+    }
+    /// Fixed steps the keyboard noted about itself, for the diagnostics menu.
+    /// Never holds typed text; kept in memory only.
+    private(set) var probe = ProbeLog()
     var onDismiss: (() -> Void)?
     var onPrepareAutocorrection: (() -> Void)?
     /// The extension must protect the user's names and shortcuts before making
@@ -143,6 +209,30 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     /// owns the tap (next keyboard) and the hold (the keyboard list).
     private var globePressHandledBySystem = false
     private var rows: [[KeyButton]] = []
+    private let suggestionBar = SuggestionBar()
+    private var barEntries: [BarEntry] = []
+    /// The style the current key grid was built for.
+    private var builtStyle = KeyboardStyle.code
+    /// Top of the first key row, set by each layout pass.
+    private var keysTop: CGFloat = 0
+    /// The focused field's kind when the grid was last matched to it.
+    private var matchedField: (identifier: UUID?, kind: HostFieldKind)?
+    private struct PullGesture {
+        let key: ObjectIdentifier
+        let action: GestureAction
+        let letter: String
+        var armed = false
+    }
+    private var pull: PullGesture?
+    private var pullLabel: UILabel?
+    private var trackpadTask: Task<Void, Never>?
+    private var trackpadActive = false
+    private var trackpadOrigin = CGPoint.zero
+    private var trackpadSteps = (x: 0, y: 0)
+    /// Words added from the bar in this keyboard, loaded on first use.
+    private var localWords: [String]?
+    private var appliedVocabulary: [String]?
+    private var appliedStarter: Bool?
     private let toolbar = UIView()
     private let gearButton = UIButton(type: .system)
     private let escapeButton = UIButton(type: .system)
@@ -275,7 +365,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         language.onChange = { [weak self] in
             guard let self else { return }
             self.engine.lexicon = self.language.lexicon
+            self.engine.wordPairs = self.preferences.settings.contextPrediction ? self.language.pairs : nil
+            self.refreshContext()
         }
+        language.onStep = { [weak self] step in self?.note(step) }
         accessibilityIdentifier = "keyboard.surface"
         accessibilityValue = layout.rawValue
         autoresizingMask = [.flexibleWidth]
@@ -284,6 +377,11 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         applyBackground()
         toolbar.accessibilityIdentifier = "keyboard.toolbar"
         addSubview(toolbar)
+        suggestionBar.isHidden = true
+        suggestionBar.onSelect = { [weak self] index in self?.selectBarEntry(index) }
+        suggestionBar.onHold = { [weak self] index in self?.selectBarEntry(index) }
+        suggestionBar.dictateButton.addAction(UIAction { [weak self] _ in self?.startDictation() }, for: .touchUpInside)
+        addSubview(suggestionBar)
         gearButton.tintColor = .label
         gearButton.showsMenuAsPrimaryAction = true
         toolbar.addSubview(gearButton)
@@ -357,6 +455,28 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         globe.addTarget(self, action: #selector(globeEvent(_:event:)), for: .allTouchEvents)
         globe.isHidden = true
         toolbar.addSubview(globe); extraToolbarButtons[.nextKeyboard] = globe
+        let tools: [(ToolbarKey, String, String, KeyAction)] = [
+            (.dictate, "mic", "Dictate", .dictate), (.paste, "doc.on.clipboard", "Paste", .paste)
+        ]
+        for (key, symbol, name, action) in tools {
+            let button = UIButton(type: .system)
+            button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)), for: .normal)
+            button.accessibilityLabel = name
+            button.accessibilityIdentifier = "keyboard.toolbar.\(key.rawValue)"
+            button.accessibilityTraits.insert(.keyboardKey)
+            button.isExclusiveTouch = false
+            button.addAction(UIAction { [weak self, weak button] _ in
+                guard let self, let button else { return }; self.beginToolbarPress(button, consumesModifiers: false)
+            }, for: .touchDown)
+            button.addAction(UIAction { [weak self, weak button] _ in
+                guard let self, let button else { return }; self.finishToolbarPress(button, action: action)
+            }, for: .touchUpInside)
+            button.addAction(UIAction { [weak self, weak button] _ in
+                guard let self, let button else { return }; self.finishToolbarPress(button, cancelled: true)
+            }, for: [.touchCancel, .touchUpOutside])
+            button.isHidden = true
+            toolbar.addSubview(button); extraToolbarButtons[key] = button
+        }
         deleteLineButton.tintColor = .label
         deleteLineButton.accessibilityIdentifier = "keyboard.deleteLine"
         deleteLineButton.isExclusiveTouch = false
@@ -455,11 +575,39 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     }
     var desiredHeight: CGFloat {
         // Keep the requested height independent from any temporary host clipping.
-        tabletopHeight ?? ((prefersCompactHeight ? 4 * (44 + 4) : 44 + CGFloat(fullRowCount) * (rowKeyHeight + 6)) + 8 + safeAreaInsets.top + safeAreaInsets.bottom + snippetPanelHeight)
+        tabletopHeight ?? ((prefersCompactHeight ? 4 * (44 + 4) : chromeHeight + CGFloat(fullRowCount) * (rowKeyHeight + 6)) + 8 + safeAreaInsets.top + safeAreaInsets.bottom + snippetPanelHeight)
     }
     private var snippetPanelHeight: CGFloat { snippetPanel?.preferredHeight ?? 0 }
     private var fullRowCount: Int {
-        5 + (layout == .tabletop ? 1 : 0) + (showsNumberRow ? 1 : 0)
+        if activeStyle == .everyday { return 4 + (showsNumberRow ? 1 : 0) }
+        return 5 + (layout == .tabletop ? 1 : 0) + (showsNumberRow ? 1 : 0)
+    }
+    /// The rows in use. Everyday applies to the Code editor profile only: its
+    /// rows have no Tab, Escape or modifiers for a terminal. A Duo's lower
+    /// panel and the snippet editor keep the Code rows.
+    private var activeStyle: KeyboardStyle {
+        let settings = preferences.settings
+        guard !isEditingSnippet, settings.compatibility == .editor, tabletopHeight == nil else { return .code }
+        if settings.labs.contains(.autoStyle) {
+            return engine.document.capitalizesSentences ? .everyday : .code
+        }
+        return settings.style
+    }
+    /// Whether the suggestion bar belongs in a full-height layout.
+    private var wantsBar: Bool {
+        !isEditingSnippet && (activeStyle == .everyday || preferences.settings.suggestionBar || pendingDictation != nil || dictationStatus != nil)
+    }
+    private var showsBar: Bool { wantsBar && !isCompactHeight }
+    /// Height above the key rows in a full-height layout: the Code toolbar,
+    /// the suggestion bar, or both.
+    private var chromeHeight: CGFloat {
+        (activeStyle == .code ? 44 : 0) + (wantsBar ? SuggestionBar.height : 0)
+    }
+    /// The settings the engine works with: the person's, in the active style.
+    private var effectiveSettings: KeyboardSettings {
+        var settings = preferences.settings
+        settings.style = activeStyle
+        return settings
     }
     /// Host height in points, when the scene reports one.
     private var hostHeight: CGFloat?
@@ -496,14 +644,16 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             if lastSettings?.learnTapPositions == true { preferences.eraseTouchAdaptation() }
         }
         if !preferences.settings.swipeTyping || !preferences.settings.smartEditingEnabled { language.dropSwipeIndex() }
-        if !preferences.settings.swipeTyping && !preferences.settings.autocorrectProse { language.release() }
+        if !needsLanguageResources { language.release() }
+        applyVocabulary()
         engine.invalidateAutocorrection()
         if !preferences.settings.autocorrectProse {
             proseCorrector = nil; correctionDocument = nil; supplementaryProtectedWords = []
             hasSupplementaryLexicon = false
         } else if lastSettings?.autocorrectProse != true && !isEditingSnippet { onPrepareAutocorrection?() }
-        engine.settings = isEditingSnippet ? snippetInputSettings : preferences.settings
+        engine.settings = isEditingSnippet ? snippetInputSettings : effectiveSettings
         if lastSettings?.theme != preferences.settings.theme { palette = .resolve(preferences.settings.theme) }
+        suggestionBar.apply(palette)
         applyAppearance()
         applyBackground()
         for button in allToolbarButtons { button.tintColor = palette.text }
@@ -517,8 +667,73 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             rebuild()
             updateMenus()
         }
+        if window != nil { prepareLanguageResources() }
         refreshContext()
     }
+
+    /// Whether any feature that is turned on uses the bundled word list.
+    private var needsLanguageResources: Bool {
+        let settings = preferences.settings
+        guard settings.smartEditingEnabled else { return false }
+        return settings.autocorrectProse || settings.swipeTyping
+            || (settings.suggestions && (wantsBar || activeStyle == .everyday))
+            || settings.labs.contains(.predictiveTargets) || settings.labs.contains(.emojiShortcodes)
+    }
+
+    /// The person's words from the app, the words added in this keyboard, and
+    /// the starter terms when they are on.
+    private func applyVocabulary() {
+        let settings = preferences.settings
+        if localWords == nil { localWords = isPreview ? [] : preferences.loadLocalWords() }
+        // A word the app's list now holds no longer needs the keyboard's copy.
+        let shared = UserVocabulary(settings.vocabulary)
+        if let local = localWords, local.contains(where: shared.contains) {
+            localWords = local.filter { !shared.contains($0) }
+            preferences.saveLocalWords(localWords ?? [])
+        }
+        let own = settings.vocabulary + (localWords ?? [])
+        guard own != appliedVocabulary || appliedStarter != settings.starterVocabulary else { return }
+        appliedVocabulary = own; appliedStarter = settings.starterVocabulary
+        var vocabulary = UserVocabulary(own)
+        if settings.starterVocabulary { vocabulary = vocabulary.merging(.starter) }
+        engine.vocabulary = vocabulary
+        language.setExtraWords(vocabulary.lexiconWords)
+    }
+
+    /// Adds a word from the suggestion bar. In the app's previews it joins
+    /// the app's list; in the keyboard it stays in the keyboard's own storage
+    /// unless the person turned on saving to the app with Full Access.
+    /// Places or drops dictated text that was waiting for the person's choice.
+    private func resolvePendingDictation(insert: Bool) {
+        guard let text = pendingDictation else { return }
+        if insert {
+            engine.invalidateAutocorrection(); invalidateSwipeContext()
+            engine.document.insert(text)
+        }
+        note(insert ? .dictationInserted : .dictationSkipped)
+        pendingDictation = nil
+        onDictationResolved?()
+    }
+
+    private func addWord(_ word: String) {
+        guard let cleaned = UserVocabulary.cleaned(word), !engine.vocabulary.contains(cleaned) else { return }
+        if isPreview {
+            preferences.settings.vocabulary.append(cleaned)
+            applySettings()
+        } else {
+            var words = localWords ?? preferences.loadLocalWords()
+            guard words.count < UserVocabulary.maximumTerms else { showStatus("Your word list is full"); return }
+            words.append(cleaned)
+            localWords = words
+            preferences.saveLocalWords(words)
+            applyVocabulary()
+            if capabilities.allows(.saveWords, in: preferences.settings) { onWordsChanged?(words) }
+        }
+        showStatus("Added “\(cleaned)” to your words")
+    }
+
+    /// Notes a fixed step for the diagnostics menu, with current memory use.
+    func note(_ step: ProbeStep) { probe.note(step, footprint: MemoryProbe.footprint()) }
 
     private func makeKey(_ title: String, symbol: String? = nil, hint: String? = nil, _ action: KeyAction, weight: CGFloat = 1, utility: Bool = false) -> KeyButton {
         let key = KeyButton(title: title, symbol: symbol, hint: preferences.settings.showKeyHints ? hint : nil, action: action, weight: weight,
@@ -548,6 +763,18 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 }
             }
         }
+        if case .text(let value) = action, !utility, value.count == 1, !isEditingSnippet {
+            // The pull-down shortcut, for people who do not use the gesture.
+            let letter = value.lowercased()
+            let gesture = KeyGestureMap.action(for: letter, settings: engine.settings)
+            if let label = KeyGestureMap.label(for: gesture, letter: letter) {
+                key.accessibilityCustomActions = (key.accessibilityCustomActions ?? []) + [
+                    UIAccessibilityCustomAction(name: "Shortcut: " + label) { [weak self] _ in
+                        self?.runGesture(gesture, letter: letter); return self != nil
+                    }
+                ]
+            }
+        }
         if action == .symbolPage {
             key.accessibilityLabel = symbolPage ? "Brackets" : "More symbols"
             key.accessibilityUserInputLabels = [title, key.accessibilityLabel ?? title]
@@ -572,6 +799,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             if self.consumeCancelledSnippetRelease(key) { self.finishPress(key); return }
             self.hidePreview()
             if self.finishAlternates(for: key) { return }
+            if self.finishPull(for: key) || self.endTrackpad(for: key) { return }
             if key.action == .shift {
                 self.shiftHeld = false
                 if !self.shiftUsed { self.perform(.shift) }
@@ -588,11 +816,14 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         }, for: .touchUpInside)
         key.addAction(UIAction { [weak self, weak key] _ in
             guard let self, let key else { return }
+            self.suggestionBar.noteKeyTouch()
             self.beginPress(key)
             self.playKeyFeedback()
             self.showPreview(for: key)
             if key.action == .delete, self.keyPresses[ObjectIdentifier(key)]?.modifiers.isEmpty == true { self.startDeleting() }
             self.scheduleAlternates(for: key)
+            self.beginPull(for: key)
+            self.scheduleTrackpad(for: key)
         }, for: .touchDown)
         key.addAction(UIAction { [weak self, weak key] _ in
             guard let self, let key else { return }
@@ -602,6 +833,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             guard let self, let key else { return }
             // Sliding onto the alternates callout leaves the key's own area.
             if !self.consumeCancelledSnippetRelease(key), self.finishAlternates(for: key) { return }
+            // A pull ends below the key, and the trackpad wanders anywhere.
+            if self.finishPull(for: key) || self.endTrackpad(for: key) { return }
             self.cancelPress(key)
         }, for: .touchUpOutside)
         key.addTarget(self, action: #selector(keyDragged(_:event:)), for: [.touchDragInside, .touchDragOutside])
@@ -641,6 +874,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     }
     private func showAlternates(_ options: [String], for key: KeyButton) {
         hidePreview(); hideAlternates()
+        // A still hold chose the callout; a later slide picks from it.
+        if pull?.key == ObjectIdentifier(key) { pull = nil; hidePullLabel() }
         let cellWidth = max(key.frame.width, 36)
         let height: CGFloat = 46
         let width = cellWidth * CGFloat(options.count)
@@ -710,9 +945,13 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         }
     }
     @objc private func keyDragged(_ sender: UIControl, event: UIEvent) {
-        guard alternatesKey == ObjectIdentifier(sender) || alternatesPopup?.key === sender,
-              let touch = event.touches(for: sender)?.first else { return }
+        guard let touch = event.touches(for: sender)?.first else { return }
         let location = touch.location(in: self)
+        if let key = sender as? KeyButton {
+            if trackpadActive, key.action == .space { moveTrackpad(to: location); return }
+            updatePull(for: key, at: location)
+        }
+        guard alternatesKey == ObjectIdentifier(sender) || alternatesPopup?.key === sender else { return }
         alternatesTouch = location
         guard let popup = alternatesPopup, popup.key === sender else { return }
         let index = alternateIndex(at: location)
@@ -810,6 +1049,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func finishPress(_ key: KeyButton) {
+        if pull?.key == ObjectIdentifier(key) { pull = nil; hidePullLabel() }
+        if key.action == .space { cancelTrackpad() }
         if alternatesKey == ObjectIdentifier(key) { alternatesTask?.cancel(); alternatesTask = nil; alternatesKey = nil; alternatesTouch = nil }
         if alternatesPopup?.key === key || alternatesPopup?.key == nil { hideAlternates() }
         activeKeyPresses.remove(ObjectIdentifier(key))
@@ -844,6 +1085,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         let focusedAction = rows.flatMap { $0 }.first { $0.accessibilityElementIsFocused() }?.action
         rows.flatMap { $0 }.forEach { $0.removeFromSuperview() }
         rows = []
+        pull = nil; hidePullLabel(); cancelTrackpad()
+        let everyday = activeStyle == .everyday
+        builtStyle = activeStyle
         if isCompactHeight && functionLayer {
             rows.append([makeKey("Esc", .navigation(.escape), utility: true),
                 makeKey("Left", symbol: "arrow.left", .navigation(.left), utility: true),
@@ -860,7 +1104,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             rows.append(textKeys(["{", "}", "[", "]", "<", ">", "(", ")"]) + [
                 makeKey("Settings", symbol: "gearshape", .settings, utility: true)])
         } else {
-            if !isCompactHeight {
+            if !isCompactHeight && !everyday {
                 var symbols: [KeyButton] = []
                 if layout == .tabletop {
                     // The toolbar is visible above this row, so skip the keys it already shows.
@@ -898,9 +1142,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 if layout.hasFullSymbolRow { symbols += textKeys(["=", "_", ":", ";", "/", "|"]) }
                 if layout == .studio || layout == .tabletop { symbols += textKeys(["&", "!", "~", "?"]) }
                 rows.append(symbols)
-                if showsNumberRow {
-                    rows.append(textKeys(Array("1234567890").map(String.init) + (layout == .studio || layout == .tabletop ? ["-", "+", "*", "%"] : [])))
-                }
+            }
+            if !isCompactHeight && showsNumberRow {
+                rows.append(textKeys(Array("1234567890").map(String.init) + (!everyday && (layout == .studio || layout == .tabletop) ? ["-", "+", "*", "%"] : [])))
             }
             if numbers {
                 if moreSymbols {
@@ -922,10 +1166,12 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                         let digit = index == 0 && (isCompactHeight || !showsNumberRow) ? String((position + 1) % 10) : nil
                         return makeKey(title, hint: digit, .text(title))
                     }
-                    if !isCompactHeight && layout.hasFullSymbolRow, index == 0 { keys += textKeys(["-", "+"]) }
-                    if !isCompactHeight && layout.hasFullSymbolRow, index == 1 { keys += textKeys([";", "'", "\\"]) }
+                    // Everyday keeps Apple's plain letter rows on every width.
+                    let wide = !isCompactHeight && layout.hasFullSymbolRow && !everyday
+                    if wide, index == 0 { keys += textKeys(["-", "+"]) }
+                    if wide, index == 1 { keys += textKeys([";", "'", "\\"]) }
                     if index == 2 {
-                        if !isCompactHeight && layout.hasFullSymbolRow { keys += textKeys([",", ".", "/"]) }
+                        if wide { keys += textKeys([",", ".", "/"]) }
                         let shift = makeKey(capsLock ? "Caps lock" : "Shift", symbol: capsLock ? "capslock.fill" : uppercase ? "shift.fill" : "shift", .shift, weight: 1.4, utility: true)
                         keys.insert(shift, at: 0)
                         keys.append(makeKey("Delete", symbol: "delete.left", .delete, weight: 1.4, utility: true))
@@ -938,16 +1184,26 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         builtWithGlobe = showsGlobeKey
         if builtWithGlobe { bottom.append(makeKey("Next keyboard", symbol: "globe", .globe, utility: true)) }
         if isCompactHeight { bottom.append(makeKey("Fn", .function, utility: true)) }
-        bottom.append(makeKey("Tab", symbol: "arrow.right.to.line", .tab, utility: true))
+        if everyday {
+            // Web and email fields trade the comma for the character they need.
+            let lead = switch engine.document.fieldKind {
+            case .url: "/"
+            case .email: "@"
+            case .text, .number: ","
+            }
+            bottom.append(makeKey(lead, .text(lead)))
+        } else {
+            bottom.append(makeKey("Tab", symbol: "arrow.right.to.line", .tab, utility: true))
+        }
         let space = makeKey("space", .space, weight: isCompactHeight || layout == .compact ? 3.5 : 6)
         // Like the system keyboard, only phone-sized layouts label the space bar.
         if palette.matchesSystem && !isCompactHeight && layout.hasFullSymbolRow { space.legend.text = nil }
         bottom.append(space)
-        if !isCompactHeight { bottom.append(makeKey(".", .text("."))) }
+        if !isCompactHeight || everyday { bottom.append(makeKey(".", .text("."))) }
         // On the narrowest wide layout the globe would squeeze five keys to
         // about 31 pt, so the arrows stay in the toolbar when it has both.
         let toolbarArrows = Set(preferences.settings.toolbarKeys.prefix(ToolbarKey.maximumCount)).isSuperset(of: [.left, .right])
-        if !isCompactHeight && layout != .compact && !(layout == .widePhone && builtWithGlobe && toolbarArrows) {
+        if !everyday && !isCompactHeight && layout != .compact && !(layout == .widePhone && builtWithGlobe && toolbarArrows) {
             bottom += [makeKey("Left", symbol: "arrow.left", .navigation(.left), utility: true), makeKey("Right", symbol: "arrow.right", .navigation(.right), utility: true)]
         }
         let returnLabel = isEditingSnippet ? nil : engine.document.returnKeyLabel
@@ -1007,7 +1263,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         prefersCompactHeight = KeyboardHeightPolicy.resolve(mode: preferences.settings.heightMode,
             availableHeight: hostSize.map { Double($0.height) },
             compactVertical: traitCollection.verticalSizeClass == .compact, tabletop: lowerPanelHeight != nil)
-        let minimumFullHeight = 52 + CGFloat(fullRowCount) * 34 + safeAreaInsets.top + safeAreaInsets.bottom + snippetPanelHeight
+        let minimumFullHeight = chromeHeight + 8 + CGFloat(fullRowCount) * 34 + safeAreaInsets.top + safeAreaInsets.bottom + snippetPanelHeight
         // A host may temporarily force less space than requested. Page the extra
         // controls away before allowing the full grid's targets to become tiny.
         let compact = prefersCompactHeight || (lowerPanelHeight == nil && bounds.height < minimumFullHeight)
@@ -1020,9 +1276,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             accessibilityValue = "\(resolved.rawValue) horizontalDivision=\(horizontal) local=\(bounds) window=\(window.bounds) divisions=\(divisions)"
         }
         #endif
-        if resolved != layout || compactChanged || roomChanged || builtWithGlobe != showsGlobeKey {
+        if resolved != layout || compactChanged || roomChanged || builtWithGlobe != showsGlobeKey || builtStyle != activeStyle {
             layout = resolved
             if !compact { functionLayer = false }
+            if !isEditingSnippet, engine.settings.style != activeStyle { engine.settings = effectiveSettings }
             if !ProcessInfo.processInfo.arguments.contains("--layout-diagnostics") { accessibilityValue = resolved.rawValue }
             rebuild()
         } else if heightChanged || previouslyPreferredCompact != prefersCompactHeight {
@@ -1039,13 +1296,26 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             snippetPanel.frame = usableSegments(in: rect).max(by: { $0.width < $1.width }) ?? .zero
         }
         let contentTop = safeAreaInsets.top + snippetPanelHeight
-        toolbar.frame = CGRect(x: safeAreaInsets.left + 6, y: contentTop, width: bounds.width - safeAreaInsets.left - safeAreaInsets.right - 12, height: 44)
-        toolbar.isHidden = isCompactHeight
-        if !isCompactHeight { arrangeToolbar() }
-        if isCompactHeight && statusLabel.superview !== self { addSubview(statusLabel) }
-        if !isCompactHeight && statusLabel.superview !== toolbar { toolbar.addSubview(statusLabel) }
+        let barHeight: CGFloat = showsBar ? SuggestionBar.height : 0
+        let toolbarShown = !isCompactHeight && builtStyle == .code
+        let chromeRect = CGRect(x: safeAreaInsets.left + 6, y: contentTop, width: bounds.width - safeAreaInsets.left - safeAreaInsets.right - 12, height: barHeight)
+        suggestionBar.isHidden = !showsBar
+        if showsBar {
+            suggestionBar.frame = usableSegments(in: chromeRect).max(by: { $0.width < $1.width }) ?? chromeRect
+            // Without the toolbar, the bar carries the gear and the Dictate key.
+            suggestionBar.menuButton.isHidden = toolbarShown
+            suggestionBar.dictateButton.isHidden = toolbarShown || isPreview
+            suggestionBar.setNeedsLayout()
+        }
+        toolbar.frame = CGRect(x: chromeRect.minX, y: contentTop + barHeight, width: chromeRect.width, height: 44)
+        toolbar.isHidden = !toolbarShown
+        if toolbarShown { arrangeToolbar() }
+        if !toolbarShown && statusLabel.superview !== self { addSubview(statusLabel) }
+        if toolbarShown && statusLabel.superview !== toolbar { toolbar.addSubview(statusLabel) }
+        if !toolbarShown && !isCompactHeight { statusLabel.frame = suggestionBar.frame }
         // Hosts can compress input views during rotations and keyboard transitions.
-        let toolbarHeight: CGFloat = isCompactHeight ? 0 : 44
+        let toolbarHeight: CGFloat = (toolbarShown ? 44 : 0) + barHeight
+        keysTop = contentTop + toolbarHeight
         let gap: CGFloat = isCompactHeight ? 4 : 6
         let available = max(0, bounds.height - contentTop - safeAreaInsets.bottom - toolbarHeight - 8)
         let fittedHeight = max(0, available / CGFloat(max(1, rows.count)) - gap)
@@ -1053,9 +1323,11 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         let height = tabletopHeight == nil ? min(preferredHeight, fittedHeight) : fittedHeight
         for (index, row) in rows.enumerated() {
             var rect = CGRect(x: safeAreaInsets.left + 5, y: contentTop + toolbarHeight + 2 + CGFloat(index) * (height + gap), width: max(0, usableWidth - 10), height: height)
-            if !functionLayer, !numbers, (isCompactHeight || layout == .compact), row.count == 9 { rect = rect.insetBy(dx: rect.width * 0.045, dy: 0) }
-            arrange(row, in: rect)
+            let outer = CGRect(x: safeAreaInsets.left, y: rect.minY, width: max(0, usableWidth), height: height)
+            if !functionLayer, !numbers, (isCompactHeight || layout == .compact || builtStyle == .everyday), row.count == 9 { rect = rect.insetBy(dx: rect.width * 0.045, dy: 0) }
+            arrange(row, in: rect, outer: outer)
         }
+        applyTouchBias()
         if isCompactHeight, let space = rows.last?.first(where: { $0.action == .space }) {
             // Without the toolbar, messages sit over the space bar, at least
             // 240 pt wide for two lines, so the letters stay in view.
@@ -1066,7 +1338,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         }
         var elements: [Any] = []
         if let snippetPanel { elements.append(snippetPanel) }
-        if !isCompactHeight { elements.append(contentsOf: toolbarControls.filter { !$0.isHidden }) }
+        if showsBar { elements.append(suggestionBar) }
+        if toolbarShown { elements.append(contentsOf: toolbarControls.filter { !$0.isHidden }) }
         elements.append(contentsOf: rows.flatMap { $0 }.filter { !$0.isHidden })
         accessibilityElements = elements
         if !statusLabel.isHidden { statusLabel.superview?.bringSubviewToFront(statusLabel) }
@@ -1081,9 +1354,12 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         return [rect]
     }
 
-    private func arrange(_ keys: [KeyButton], in rect: CGRect) {
+    /// `outer` is the row from one safe-area edge to the other. The first and
+    /// last keys take touches out to it, so no touch lands in a dead margin.
+    private func arrange(_ keys: [KeyButton], in rect: CGRect, outer: CGRect) {
         let segments = usableSegments(in: rect)
         guard !segments.isEmpty else { keys.forEach { $0.isHidden = true }; return }
+        let outerSegments = usableSegments(in: outer)
         let totalWidth = segments.reduce(0) { $0 + $1.width }
         var offset = 0
         for (index, segment) in segments.enumerated() {
@@ -1100,15 +1376,18 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 x += unit * key.weight + 5
             }
             for (keyIndex, key) in group.enumerated() {
-                let left = keyIndex == 0 ? segment.minX : (group[keyIndex - 1].frame.maxX + key.frame.minX) / 2
-                let right = keyIndex == group.count - 1 ? segment.maxX : (key.frame.maxX + group[keyIndex + 1].frame.minX) / 2
-                let start = safeAreaInsets.top + snippetPanelHeight + (isCompactHeight ? 0 : 44)
+                var left = keyIndex == 0 ? segment.minX : (group[keyIndex - 1].frame.maxX + key.frame.minX) / 2
+                var right = keyIndex == group.count - 1 ? segment.maxX : (key.frame.maxX + group[keyIndex + 1].frame.minX) / 2
+                if keyIndex == 0, index == 0, let edge = outerSegments.first?.minX { left = min(left, edge) }
+                if keyIndex == group.count - 1, index == segments.count - 1, let edge = outerSegments.last?.maxX { right = max(right, edge) }
+                let start = keysTop
                 let top = max(start, segment.minY - (isCompactHeight ? 2 : 3))
                 let target = CGRect(x: left, y: top, width: right - left, height: segment.maxY + (isCompactHeight ? 2 : 3) - top)
-                let allowed = CGRect(x: segment.minX, y: start, width: segment.width,
+                let allowed = CGRect(x: min(left, segment.minX), y: start, width: max(right, segment.maxX) - min(left, segment.minX),
                     height: max(0, bounds.height - safeAreaInsets.bottom - start))
-                // Recheck the expanded vertical region against folds/cameras.
+                // Recheck the expanded region against folds/cameras.
                 key.touchFrame = usableSegments(in: target.intersection(allowed)).first(where: { $0.contains(CGPoint(x: key.frame.midX, y: key.frame.midY)) }) ?? key.frame
+                key.baseTouchFrame = key.touchFrame
             }
             offset += count
         }
@@ -1283,6 +1562,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         if isScrubbing { isScrubbing = false; return }
         statusTask?.cancel(); statusLabel.isHidden = true
         invalidateSwipeContext()
+        if action == .dictate { startDictation(); return }
+        if action == .paste { pasteFromClipboard(); updateAutoCapitalization(); refreshContext(); return }
         // Changing character pages or Shift must preserve the pending chord.
         if [.mode, .symbols, .shift, .function, .symbolPage].contains(action) {
             switch action {
@@ -1378,28 +1659,374 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     /// The host changed its text, selection or field: re-evaluate sentence
     /// capitals before refreshing suggestions and the return key.
     func hostContextDidChange() {
+        matchFieldAndStyle()
         updateAutoCapitalization()
         refreshContext()
+    }
+
+    /// Follows the focused field: a number field opens on the digits, a web
+    /// or email field changes one Everyday key, and with the Labs option the
+    /// rows follow whether the field is for sentences.
+    private func matchFieldAndStyle() {
+        guard !isEditingSnippet else { return }
+        let document = engine.document
+        let field = (identifier: document.autocorrectionContextIdentifier, kind: document.fieldKind)
+        var changed = false
+        if matchedField?.identifier != field.identifier || matchedField?.kind != field.kind {
+            let previous = matchedField?.kind
+            matchedField = field
+            if field.kind == .number, !numbers {
+                numbers = true; moreSymbols = false; changed = true
+            } else if previous == .number, field.kind != .number, numbers {
+                numbers = false; changed = true
+            }
+            if builtStyle == .everyday, previous != field.kind { changed = true }
+        }
+        if activeStyle != builtStyle {
+            engine.settings = effectiveSettings
+            changed = true
+        }
+        if changed { rebuild() }
     }
 
     func refreshContext() {
         if let draft = snippetDraft { snippetPanel?.update(draft); return }
         if engine.document.returnKeyLabel != displayedReturnLabel { rebuild() } else { updateReturnKeyFill() }
         if preferences.settings.autocorrectProse { engine.validateAutocorrectionContext() }
-        // Suggestions remain available in the shared tools and settings menu,
-        // leaving a toolbar slot for the dedicated Escape key.
-        let words = swipeWords.isEmpty ? engine.completions : swipeWords
+        engine.validateSnippetSession()
+        let completions = engine.completions
+        updateBar(completions: completions)
+        applyTouchBias()
+        // Without the bar, suggestions remain available in the shared tools
+        // and settings menu.
+        let words = swipeWords.isEmpty ? completions : swipeWords
         let generation = swipeWords.isEmpty ? nil : swipeGeneration
         guard words != displayedSuggestions || generation != displayedSwipeGeneration else { return }
         displayedSuggestions = words
         displayedSwipeGeneration = generation
         updateCombinedMenu()
     }
-    /// Loads the bundled word list in the background when a feature needs it.
+
+    /// Chooses what the suggestion bar offers for the text at the cursor.
+    private func updateBar(completions: [String]) {
+        guard wantsBar else {
+            if !barEntries.isEmpty { barEntries = []; suggestionBar.show([]) }
+            return
+        }
+        let settings = engine.settings
+        var entries: [BarEntry] = []
+        if let status = dictationStatus {
+            entries = [.finishListening(status), .cancelListening]
+        } else if let hint = engine.snippetHint {
+            entries = [.snippetNext(hint), .snippetDone]
+        } else if pendingDictation != nil {
+            entries = [.insertDictation, .discardDictation]
+        } else if !swipeWords.isEmpty {
+            let current = lastSwipeWord?.lowercased()
+            entries = swipeWords.filter { $0.lowercased() != current }.prefix(3).map(BarEntry.swipe)
+        } else {
+            if settings.labs.contains(.emojiShortcodes), settings.smartEditingEnabled, let index = language.emoji,
+               let query = EmojiIndex.query(before: engine.document.contextBeforeInput(maximumCharacters: 48) ?? "") {
+                entries = index.matches(prefix: query, limit: 5).map { .emoji(query: query, alias: $0.alias, emoji: $0.emoji) }
+            }
+            if entries.isEmpty, let result = engine.calculation {
+                entries = result.values.prefix(3).map { .calculation(value: $0, result: result) }
+            }
+            if entries.isEmpty {
+                if let correction = engine.revertibleCorrection {
+                    entries.append(.revert(original: correction.original))
+                } else if let word = wordToOffer() {
+                    entries.append(.addWord(word))
+                }
+                entries += completions.map(BarEntry.completion)
+            }
+        }
+        guard entries != barEntries else { return }
+        barEntries = entries
+        suggestionBar.show(entries.map(barItem))
+    }
+
+    /// A word the spelling checker does not know, which the person may want
+    /// kept as typed from now on.
+    private func wordToOffer() -> String? {
+        guard engine.settings.autocorrectProse, engine.document.allowsAutocorrection, let prose = proseCorrector,
+              let word = engine.wordBeforeCursor, word.count >= 3, !engine.vocabulary.contains(word),
+              prose.isMisspelled(word) else { return nil }
+        return word
+    }
+
+    private func barItem(_ entry: BarEntry) -> SuggestionBar.Item {
+        switch entry {
+        case .completion(let word), .swipe(let word):
+            return .init(title: word, spoken: word)
+        case .emoji(_, let alias, let emoji):
+            return .init(title: emoji, spoken: alias.replacingOccurrences(of: "_", with: " "))
+        case .calculation(let value, _):
+            return .init(title: "= " + value, spoken: "Result " + value, emphasized: true)
+        case .addWord(let word):
+            return .init(title: "+ “\(word)”", spoken: "Add \(word) to your words", emphasized: true)
+        case .revert(let original):
+            return .init(title: "↩ “\(original)”", spoken: "Undo the correction and keep \(original)", emphasized: true)
+        case .snippetNext(let hint):
+            let name = hint.placeholder.isEmpty ? "Next stop" : hint.placeholder
+            return .init(title: "\(name) ⇥ \(hint.index)/\(hint.count)",
+                         spoken: "Go to the next snippet stop. This is stop \(hint.index) of \(hint.count).", emphasized: true)
+        case .snippetDone:
+            return .init(title: "Done", spoken: "Finish the snippet")
+        case .insertDictation:
+            return .init(title: "Insert dictation", spoken: "Insert the dictated text here", emphasized: true)
+        case .discardDictation:
+            return .init(title: "Discard", spoken: "Discard the dictated text")
+        case .finishListening(let status):
+            return .init(title: "● \(status) · Done", spoken: "\(status). Finish dictating and insert the text.", emphasized: true)
+        case .cancelListening:
+            return .init(title: "Cancel", spoken: "Stop dictating and discard it")
+        }
+    }
+
+    private func selectBarEntry(_ index: Int) {
+        guard barEntries.indices.contains(index), !isEditingSnippet else { return }
+        statusTask?.cancel(); statusLabel.isHidden = true
+        switch barEntries[index] {
+        case .completion(let word):
+            guard lastSwipeWord == nil else { break }
+            accept(word)
+        case .swipe(let word):
+            guard lastSwipeWord != nil else { break }
+            accept(word)
+        case .emoji(let query, _, let emoji):
+            engine.acceptEmoji(emoji, for: query)
+        case .calculation(let value, let result):
+            engine.acceptCalculation(value, for: result)
+        case .addWord(let word):
+            addWord(word)
+        case .revert:
+            engine.revertCorrection()
+        case .snippetNext:
+            engine.advanceSnippet()
+        case .snippetDone:
+            engine.endSnippetSession()
+        case .insertDictation:
+            resolvePendingDictation(insert: true)
+        case .discardDictation:
+            resolvePendingDictation(insert: false)
+        case .finishListening:
+            onDictationControl?(true)
+        case .cancelListening:
+            onDictationControl?(false)
+        }
+        playKeyFeedback()
+        lastSpaceTime = .distantPast
+        updateAutoCapitalization()
+        refreshContext()
+    }
+
+    // MARK: Pull-down shortcuts
+
+    private func beginPull(for key: KeyButton) {
+        pull = nil
+        let settings = engine.settings
+        // Swipe typing owns finger movement across the letters, so the two
+        // are not offered together.
+        guard !isEditingSnippet, !numbers, !functionLayer, settings.keyGestures,
+              !(settings.swipeTyping && settings.smartEditingEnabled),
+              !UIAccessibility.isVoiceOverRunning, !UIAccessibility.isSwitchControlRunning,
+              case .text(let text) = key.action, text.count == 1,
+              keyPresses[ObjectIdentifier(key)]?.modifiers.isEmpty == true else { return }
+        let letter = text.lowercased()
+        let action = KeyGestureMap.action(for: letter, settings: settings)
+        guard action != .off else { return }
+        pull = PullGesture(key: ObjectIdentifier(key), action: action, letter: letter)
+    }
+
+    /// Arms the shortcut once the finger has moved clearly downward from where
+    /// it landed, and disarms it again if the finger wanders sideways or far away.
+    private func updatePull(for key: KeyButton, at location: CGPoint) {
+        guard var current = pull, current.key == ObjectIdentifier(key), alternatesPopup == nil,
+              let start = key.touchDownPoint else { return }
+        let dx = abs(location.x - start.x), dy = location.y - start.y
+        let height = max(key.frame.height, 30)
+        let armed = dy >= max(26, 0.6 * height) && dx <= max(22, 0.6 * dy) && dy <= 2.2 * height + 26
+        guard armed != current.armed else { return }
+        current.armed = armed
+        pull = current
+        if armed {
+            alternatesTask?.cancel(); alternatesTask = nil; alternatesKey = nil; alternatesTouch = nil
+            hidePreview()
+            showPullLabel(KeyGestureMap.label(for: current.action, letter: current.letter) ?? "", for: key)
+            if capabilities.allows(.haptics, in: preferences.settings) { feedback?.generator.impactOccurred(intensity: 0.6) }
+        } else {
+            hidePullLabel()
+        }
+    }
+
+    /// Ends a press that armed a shortcut by running it instead of typing.
+    /// Returns false, changing nothing else, for an ordinary press.
+    private func finishPull(for key: KeyButton) -> Bool {
+        guard let current = pull, current.key == ObjectIdentifier(key) else { return false }
+        pull = nil; hidePullLabel()
+        guard current.armed else { return false }
+        hidePreview()
+        finishPress(key)
+        runGesture(current.action, letter: current.letter)
+        return true
+    }
+
+    private func runGesture(_ action: GestureAction, letter: String) {
+        statusTask?.cancel(); statusLabel.isHidden = true
+        invalidateSwipeContext()
+        switch action {
+        case .command(.paste): pasteFromClipboard()
+        case .command(.dictate): startDictation()
+        default:
+            if !engine.run(action, letter: letter) { showStatus("That shortcut isn’t available here") }
+        }
+        lastSpaceTime = .distantPast
+        updateAutoCapitalization()
+        refreshContext()
+    }
+
+    private func showPullLabel(_ text: String, for key: KeyButton) {
+        hidePullLabel()
+        let label = UILabel()
+        label.text = text
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        label.textAlignment = .center
+        label.backgroundColor = palette.callout; label.textColor = palette.accent
+        label.layer.cornerRadius = 10; label.layer.cornerCurve = .continuous
+        label.clipsToBounds = true
+        label.isUserInteractionEnabled = false
+        label.isAccessibilityElement = false
+        label.accessibilityIdentifier = "keyboard.shortcut"
+        let width = min(max(0, bounds.width - 8), max(64, label.intrinsicContentSize.width + 20))
+        let x = max(4, min(bounds.width - width - 4, key.frame.midX - width / 2))
+        label.frame = CGRect(x: x, y: max(safeAreaInsets.top, key.frame.minY - 38), width: width, height: 34)
+        addSubview(label); pullLabel = label
+    }
+    private func hidePullLabel() { pullLabel?.removeFromSuperview(); pullLabel = nil }
+
+    // MARK: Space bar trackpad
+
+    /// A still hold on the space bar turns the keyboard into a trackpad: the
+    /// cursor then follows the finger in both directions until it lifts.
+    private func scheduleTrackpad(for key: KeyButton) {
+        trackpadTask?.cancel(); trackpadTask = nil
+        guard key.action == .space, !isEditingSnippet, preferences.settings.cursorScrubbing,
+              preferences.settings.compatibility != .terminal,
+              keyPresses[ObjectIdentifier(key)]?.modifiers.isEmpty == true,
+              !UIAccessibility.isVoiceOverRunning, !UIAccessibility.isSwitchControlRunning else { return }
+        trackpadOrigin = key.touchDownPoint ?? CGPoint(x: key.frame.midX, y: key.frame.midY)
+        trackpadTask = Task { [weak self, weak key] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, let self, let key, self.activeKeyPresses.contains(ObjectIdentifier(key)),
+                  !self.isScrubbing else { return }
+            self.trackpadTask = nil
+            self.trackpadActive = true
+            self.trackpadSteps = (0, 0)
+            self.invalidateSwipeContext(); self.engine.invalidateAutocorrection(); self.hidePreview()
+            self.setLegendsDimmed(true)
+            if self.capabilities.allows(.haptics, in: self.preferences.settings) { self.feedback?.generator.impactOccurred(intensity: 0.7) }
+        }
+    }
+
+    private func moveTrackpad(to location: CGPoint) {
+        let wantedX = Int((location.x - trackpadOrigin.x) / 9), wantedY = Int((location.y - trackpadOrigin.y) / 22)
+        while trackpadSteps.x != wantedX {
+            let step = wantedX > trackpadSteps.x ? 1 : -1
+            engine.navigate(step > 0 ? .right : .left)
+            trackpadSteps.x += step
+        }
+        while trackpadSteps.y != wantedY {
+            let step = wantedY > trackpadSteps.y ? 1 : -1
+            engine.navigate(step > 0 ? .down : .up)
+            trackpadSteps.y += step
+        }
+    }
+
+    /// Ends a space-bar press that became the trackpad, without typing a space.
+    private func endTrackpad(for key: KeyButton) -> Bool {
+        guard key.action == .space, trackpadActive else { return false }
+        finishPress(key)
+        lastSpaceTime = .distantPast
+        refreshContext()
+        return true
+    }
+
+    private func cancelTrackpad() {
+        trackpadTask?.cancel(); trackpadTask = nil
+        guard trackpadActive else { return }
+        trackpadActive = false
+        setLegendsDimmed(false)
+    }
+
+    private func setLegendsDimmed(_ dimmed: Bool) {
+        let alpha: CGFloat = dimmed ? 0.2 : 1
+        for key in rows.flatMap({ $0 }) {
+            key.legend.alpha = alpha; key.hint.alpha = alpha; key.imageView?.alpha = alpha
+        }
+    }
+
+    // MARK: Dictation and paste
+
+    func startDictation() {
+        guard !isEditingSnippet else { showStatus("Finish the snippet before dictating"); return }
+        guard !isPreview, let onDictate else {
+            showStatus("Dictation starts from the keyboard in other apps. Here, use Voice in the playground.")
+            return
+        }
+        engine.invalidateAutocorrection(); invalidateSwipeContext()
+        onDictate()
+    }
+
+    /// Inserts the clipboard's text. The clipboard is read only at this
+    /// press, and nothing read from it is kept.
+    private func pasteFromClipboard() {
+        guard capabilities.allows(.pasteKey, in: preferences.settings) else {
+            showStatus(isPreview ? "Paste works in the keyboard in other apps, with Full Access"
+                : hasFullAccess ? "Turn on the Paste key under Full Access features in the gear menu"
+                : "Paste needs Full Access. Without it, touch and hold the text to paste.")
+            return
+        }
+        guard UIPasteboard.general.hasStrings, let text = UIPasteboard.general.string, !text.isEmpty else {
+            note(.pasteEmpty); showStatus("Nothing to paste"); return
+        }
+        engine.invalidateAutocorrection(); invalidateSwipeContext()
+        engine.document.insert(String(text.prefix(100_000)))
+        note(.pasted)
+    }
+
+    /// Makes the touch areas of likely next letters a few points larger, at
+    /// the cost of unlikely neighbors. A Labs option; keys never move on screen.
+    private func applyTouchBias() {
+        let keys = rows.flatMap { $0 }
+        for key in keys where !key.baseTouchFrame.isEmpty && key.touchFrame != key.baseTouchFrame { key.touchFrame = key.baseTouchFrame }
+        guard preferences.settings.labs.contains(.predictiveTargets), !numbers, !functionLayer, !isEditingSnippet,
+              let weights = engine.nextLetterWeights() else { return }
+        let emphasis = TouchTargetBias.emphasis(weights)
+        func value(_ key: KeyButton) -> Double? {
+            guard !key.isHidden, case .text(let text) = key.action, text.count == 1,
+                  let scalar = text.lowercased().unicodeScalars.first, (97...122).contains(scalar.value) else { return nil }
+            return emphasis[Int(scalar.value) - 97]
+        }
+        for row in rows {
+            for (left, right) in zip(row, row.dropFirst()) {
+                guard let leftValue = value(left), let rightValue = value(right),
+                      abs(left.baseTouchFrame.maxX - right.baseTouchFrame.minX) < 1 else { continue }
+                let shift = CGFloat(TouchTargetBias.boundaryShift(left: leftValue, right: rightValue, keyWidth: Double(left.frame.width)))
+                guard shift != 0 else { continue }
+                left.touchFrame.size.width += shift
+                right.touchFrame.origin.x += shift
+                right.touchFrame.size.width -= shift
+            }
+        }
+    }
+
+    /// Loads the bundled word list, and the word pairs and emoji names that
+    /// are turned on, in the background when a feature needs them and memory allows.
     func prepareLanguageResources() {
         let settings = preferences.settings
-        guard !isEditingSnippet, settings.smartEditingEnabled, settings.autocorrectProse || settings.swipeTyping else { return }
-        language.prepare()
+        guard !isEditingSnippet, needsLanguageResources else { return }
+        language.prepare(pairs: settings.contextPrediction, emoji: settings.labs.contains(.emojiShortcodes))
     }
 
     /// Frees the word list and swipe index, and lowers the features allowed
@@ -1423,8 +2050,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     private func correction(for word: String) -> String? {
         guard let prose = proseCorrector else { return nil }
         guard language.tier >= .standard else { language.release(); return prose.correction(for: word) }
-        guard let lexicon = language.lexicon else { language.prepare(); return prose.correction(for: word) }
-        let corrector = TouchCorrector(lexicon: lexicon)
+        guard let lexicon = language.lexicon else { prepareLanguageResources(); return prose.correction(for: word) }
+        let corrector = TouchCorrector(lexicon: lexicon, pairs: preferences.settings.contextPrediction ? language.pairs : nil)
         let document = engine.documentVocabulary()
         let geometry = KeyGeometry(centers: swipeKeyCenters())
         let touches = geometry == nil ? [] : engine.correctionTouches
@@ -1434,7 +2061,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         }
         guard prose.isMisspelled(word) else { return nil }
         return corrector.correction(for: word, touches: touches, geometry: geometry ?? .qwerty,
-                                    adaptation: currentTouchAdaptation(), document: document)
+                                    adaptation: currentTouchAdaptation(), document: document,
+                                    previous: engine.correctionPreviousWord)
     }
 
     private func currentTouchAdaptation() -> TouchAdaptation? {
@@ -1563,7 +2191,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         snippetDraft = nil; snippetPanel?.removeFromSuperview(); snippetPanel = nil
         pendingSnippetClose = nil; pendingSnippetField = nil
         uppercase = false; capsLock = false; shiftHeld = false; shiftUsed = false
-        engine.settings = preferences.settings
+        engine.settings = effectiveSettings
         rebuild(); updateMenus(); setNeedsLayout()
         onHeightChange?(desiredHeight)
         onSnippetEditingChanged?(false)
@@ -1575,9 +2203,12 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 ? "Changes here also apply to TabForge in other apps"
                 : "Changes here last until the app closes"
         }
-        return preferences.readsFromApp
-            ? "Saved in this keyboard, with changes from the TabForge app. Full Access is not requested."
-            : "Saved in this keyboard. Full Access is not requested."
+        let access = hasFullAccess
+            ? " Full Access is on; each feature that uses it has its own switch, off until you turn it on."
+            : " Full Access is off, and nothing here needs it."
+        return (preferences.readsFromApp
+            ? "Saved in this keyboard, with changes from the TabForge app."
+            : "Saved in this keyboard.") + access
     }
 
     private func updateMenus() {
@@ -1631,7 +2262,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             }
             haptics.subtitle = hasFullAccess
                 ? "Uses Full Access. Off until you turn it on."
-                : "Needs Full Access, which TabForge doesn’t request. Key click sounds work without it."
+                : "Needs Full Access, which is off. Key click sounds work without it."
         }
         tapLearning.subtitle = "Sharpens autocorrect. Stays on this device; turning it off erases it."
         let resetAction = UIAction(title: "Reset keyboard preferences and snippets", attributes: .destructive) { [weak self] _ in
@@ -1661,7 +2292,63 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 self?.preferences.settings.keySize = size; self?.applySettings()
             }
         })
-        quickSettingsItems = [
+        let style = UIMenu(title: "Keyboard style · " + settings.style.rawValue, image: UIImage(systemName: "rectangle.3.group"), children: KeyboardStyle.allCases.map { style in
+            let action = UIAction(title: style.rawValue, state: settings.style == style ? .on : .off) { [weak self] _ in
+                self?.preferences.settings.style = style; self?.applySettings()
+            }
+            action.subtitle = style.detail
+            return action
+        })
+        let pullGestures = toggle("Pull down on a letter for its shortcut", \.keyGestures)
+        pullGestures.subtitle = settings.swipeTyping && settings.smartEditingEnabled
+            ? "Paused while swipe typing is on, which uses the same movement."
+            : "Change what each letter does in the TabForge app."
+        let labs = UIMenu(title: "Labs", image: UIImage(systemName: "flask"), children: LabFeature.allCases.map { feature in
+            let action = UIAction(title: feature.title, state: settings.labs.contains(feature) ? .on : .off) { [weak self] _ in
+                self?.preferences.settings.labs.formSymmetricDifference([feature]); self?.applySettings()
+            }
+            action.subtitle = feature.detail
+            return action
+        })
+        var extras: [UIMenuElement] = [labs]
+        if !isPreview {
+            // Granting Full Access turns nothing on: each feature has a switch here.
+            let features = FullAccessFeature.allCases.filter { $0 != .haptics }.map { feature in
+                let action = UIAction(title: feature.title, attributes: hasFullAccess ? [] : .disabled,
+                                      state: capabilities.allows(feature, in: settings) ? .on : .off) { [weak self] _ in
+                    guard let self, self.hasFullAccess else { return }
+                    self.preferences.settings.enabledFullAccessFeatures.formSymmetricDifference([feature])
+                    self.applySettings()
+                }
+                action.subtitle = hasFullAccess ? feature.access : "Needs Full Access, which is off."
+                return action
+            }
+            extras.append(UIMenu(title: "Full Access features · " + (hasFullAccess ? "on" : "off"), image: UIImage(systemName: "lock.open"), children: features + [
+                UIAction(title: "What Full Access allows", image: UIImage(systemName: "info.circle")) { [weak self] _ in self?.onOpenLink?(.fullAccess) }
+            ]))
+        }
+        var wordItems: [UIMenuElement] = [toggle("Built-in programming terms", \.starterVocabulary)]
+        if !isPreview {
+            let added = localWords?.count ?? 0
+            wordItems.append(UIAction(title: "Edit your words in the TabForge app", image: UIImage(systemName: "arrow.up.forward.app")) { [weak self] _ in self?.onOpenLink?(.words) })
+            wordItems.append(UIMenu(title: "Added in this keyboard: \(added)", children: [
+                UIAction(title: "Forget the words added here", attributes: added == 0 ? .disabled : .destructive) { [weak self] _ in
+                    guard let self else { return }
+                    self.localWords = []; self.preferences.saveLocalWords([])
+                    self.applyVocabulary(); self.updateMenus(); self.refreshContext()
+                    self.showStatus("Words added in this keyboard were forgotten")
+                }
+            ]))
+        }
+        extras.append(UIMenu(title: "Your words", image: UIImage(systemName: "character.book.closed"), children: wordItems))
+        extras.append(UIMenu(title: "Diagnostics", image: UIImage(systemName: "stethoscope"), children: [
+            // Measured when the menu opens, so the figures are current.
+            UIDeferredMenuElement.uncached { [weak self] completion in
+                MainActor.assumeIsolated { completion(self?.diagnosticItems() ?? []) }
+            }
+        ]))
+        var items: [UIMenuElement] = [
+            style,
             UIMenu(title: "Language · " + settings.language.rawValue, image: UIImage(systemName: "chevron.left.forwardslash.chevron.right"), children: CodeLanguage.allCases.map { language in
                 UIAction(title: language.rawValue, state: settings.language == language ? .on : .off) { [weak self] _ in
                     self?.preferences.settings.language = language; self?.applySettings()
@@ -1698,7 +2385,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 toggle("Pair brackets & quotes", \.autoPair), toggle("Skip existing closing delimiter", \.skipClosingDelimiter),
                 toggle("Automatic indentation", \.smartIndent), toggle("Code suggestions", \.suggestions), autocorrect, tapLearning,
                 toggle("Auto-capitalization", \.autoCapitalize), toggle("“.” shortcut", \.periodShortcut),
-                toggle("Swipe typing · beta", \.swipeTyping)
+                toggle("Swipe typing · beta", \.swipeTyping),
+                toggle("Suggestion bar above the toolbar", \.suggestionBar),
+                toggle("Use the previous word for suggestions", \.contextPrediction),
+                toggle("Calculator in the suggestion bar", \.calculator)
             ]),
             UIMenu(title: "Layout & keys", image: UIImage(systemName: "keyboard"), children: [
                 size, toggle("Show number row in full layouts", \.showNumberRow),
@@ -1706,7 +2396,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 toggle("Key press previews", \.keyPreviews), toolbarKeys
             ]),
             UIMenu(title: "Gestures & feedback", children: [
-                toggle("Drag space to move cursor", \.cursorScrubbing), toggle("Hold Delete to repeat", \.repeatDelete), toggle("Key click sounds", \.keyClicks), haptics,
+                toggle("Drag space to move cursor", \.cursorScrubbing), pullGestures, toggle("Hold Delete to repeat", \.repeatDelete), toggle("Key click sounds", \.keyClicks), haptics,
                 UIMenu(title: "Haptic strength", children: HapticStrength.allCases.map { strength in
                     UIAction(title: strength.rawValue, attributes: hapticsAllowed ? [] : .disabled, state: settings.hapticStrength == strength ? .on : .off) { [weak self] _ in
                         self?.preferences.settings.hapticStrength = strength; self?.applySettings()
@@ -1717,6 +2407,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 toggle("Return sends carriage return (CR)", \.terminalReturnIsCR),
                 toggle("Delete sends DEL instead of BS", \.terminalDeleteIsDEL), toggle("Application cursor mode (SS3)", \.terminalApplicationCursor)
             ]),
+        ]
+        items += extras
+        items += [
             UIMenu(title: "Reset settings & snippets", image: UIImage(systemName: "arrow.counterclockwise"), children: [
                 resetAction
             ]),
@@ -1728,7 +2421,45 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 UIAction(title: "Dismiss keyboard", image: UIImage(systemName: "keyboard.chevron.compact.down")) { [weak self] _ in self?.onDismiss?() }
             ])
         ]
+        quickSettingsItems = items
         updateCombinedMenu()
+    }
+
+    private static let buildDescription: String = {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+    }()
+
+    /// What this keyboard measured about itself: numbers and fixed words
+    /// only, never anything typed.
+    func deviceCheckReport() -> DeviceCheckReport {
+        DeviceCheckReport(fullAccess: hasFullAccess, sharedSettings: preferences.sharedSettingsState,
+                          reading: MemoryProbe.diagnosticReading(), keyClicks: preferences.settings.keyClicks,
+                          build: Self.buildDescription, system: UIDevice.current.systemVersion, log: probe)
+    }
+
+    private func diagnosticItems() -> [UIMenuElement] {
+        let report = deviceCheckReport()
+        func line(_ text: String) -> UIAction { UIAction(title: text, attributes: .disabled) { _ in } }
+        var loaded: [String] = []
+        if language.lexicon != nil { loaded.append("word list") }
+        if language.pairs != nil { loaded.append("word pairs") }
+        if language.emoji != nil { loaded.append("emoji names") }
+        var items: [UIMenuElement] = report.lines.map(line)
+        items.append(line("Loaded now: " + (loaded.isEmpty ? "nothing optional" : loaded.joined(separator: ", "))))
+        if !language.optionalFeaturesAllowed { items.append(line("iOS warned about memory, so optional features are paused")) }
+        if !isPreview {
+            items.append(UIAction(title: "Send this report to the TabForge app", image: UIImage(systemName: "arrow.up.forward.app")) { [weak self] _ in
+                self?.onOpenLink?(.checks(report))
+            })
+        }
+        items.append(UIAction(title: "Type this report here", image: UIImage(systemName: "text.append")) { [weak self] _ in
+            guard let self else { return }
+            self.engine.invalidateAutocorrection(); self.invalidateSwipeContext()
+            self.engine.document.insert(report.lines.joined(separator: "\n") + "\n")
+            self.refreshContext()
+        })
+        return items
     }
 
     private func updateCombinedMenu() {
@@ -1771,7 +2502,14 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             UIMenu(title: "Control codes · ANSI only", children: ["c", "d", "z", "a", "e", "l", "r", "u", "w", "k"].map { letter in
                 UIAction(title: "Ctrl-" + letter.uppercased(), attributes: settings.compatibility == .terminal ? [] : .disabled) { [weak self] _ in self?.engine.control(letter) }
             }),
-            UIAction(title: "Reindent selection", image: UIImage(systemName: "text.alignleft"), attributes: settings.smartEditingEnabled ? [] : .disabled) { [weak self] _ in self?.formatSelection() }
+            UIAction(title: "Reindent selection", image: UIImage(systemName: "text.alignleft"), attributes: settings.smartEditingEnabled ? [] : .disabled) { [weak self] _ in self?.formatSelection() },
+            UIMenu(title: "Convert case", image: UIImage(systemName: "textformat"), children: CaseStyle.allCases.map { style in
+                UIAction(title: style.title, attributes: settings.compatibility == .editor ? [] : .disabled) { [weak self] _ in
+                    guard let self else { return }
+                    if self.engine.convertCase(to: style) == nil { self.showStatus("Select a name, or put the cursor right after one") }
+                    self.refreshContext()
+                }
+            })
         ])
         let management = UIMenu(title: "Manage snippets", children: [
             UIAction(title: "Add snippet", image: UIImage(systemName: "plus")) { [weak self] _ in self?.beginSnippetEditing(nil) }
@@ -1785,7 +2523,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         })
         let snippets = UIMenu(title: "Snippets", image: UIImage(systemName: "text.badge.plus"), children: [
             UIMenu(options: .displayInline, children: settings.snippets.map { snippet in
-                UIAction(title: snippet.name) { [weak self] _ in self?.engine.invalidateAutocorrection(); self?.engine.document.insert(snippet.text); self?.refreshContext() }
+                UIAction(title: snippet.name) { [weak self] _ in self?.engine.insertSnippet(snippet.text); self?.refreshContext() }
             }), management
         ])
         // Reuse the settings actions while typing: only completion-dependent
@@ -1794,10 +2532,28 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         // Switching keyboards comes first, beside the gear, so it is one tap
         // away even where the globe is hard to find.
         let nextKeyboard = UIAction(title: "Next keyboard", image: UIImage(systemName: "globe")) { [weak self] _ in self?.onNextKeyboard?() }
-        let switching = UIMenu(options: .displayInline, children: [nextKeyboard])
+        var quick: [UIMenuElement] = [nextKeyboard]
+        if !isPreview {
+            quick.append(UIAction(title: "Dictate", image: UIImage(systemName: "mic")) { [weak self] _ in self?.startDictation() })
+        }
+        let switching = UIMenu(options: .displayInline, children: quick)
+        // Dictated text that is waiting can be placed from the menus too,
+        // which is the only place a short keyboard can offer it.
+        var waiting: [UIMenuElement] = []
+        if pendingDictation != nil {
+            waiting = [UIMenu(options: .displayInline, children: [
+                UIAction(title: "Insert dictation", image: UIImage(systemName: "text.insert")) { [weak self] _ in self?.resolvePendingDictation(insert: true) },
+                UIAction(title: "Discard dictation", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.resolvePendingDictation(insert: false) }
+            ])]
+        }
         let title = isPreview ? "Playground preview" : "Keyboard settings"
-        gearButton.menu = isEditingSnippet ? nil : UIMenu(title: title, children: [switching, editing, suggestions, snippets] + quickSettingsItems)
-        compactSettingsMenu = isEditingSnippet ? nil : UIMenu(title: title, children: [editing, suggestions, snippets] + quickSettingsItems)
+        var shared: [UIMenuElement] = waiting
+        shared += [editing, suggestions, snippets]
+        shared += quickSettingsItems
+        gearButton.menu = isEditingSnippet ? nil : UIMenu(title: title, children: [switching] + shared)
+        suggestionBar.menuButton.menu = gearButton.menu
+        suggestionBar.menuButton.isEnabled = !isEditingSnippet
+        compactSettingsMenu = isEditingSnippet ? nil : UIMenu(title: title, children: shared)
         for key in rows.flatMap({ $0 }) where key.action == .settings { key.menu = compactSettingsMenu; key.isEnabled = !isEditingSnippet }
     }
 
@@ -1841,7 +2597,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         "Tip: =; switches the symbol row to operators",
         "Tip: drag the space bar to move the cursor",
         "Tip: the gear holds snippets, themes, toolbar keys and settings",
-        "Tip: hold the globe to choose any keyboard, or use Next keyboard in the gear"
+        "Tip: hold the globe to choose any keyboard, or use Next keyboard in the gear",
+        "Tip: pull down on a letter for a shortcut, such as A for the start of the line",
+        "Tip: hold the space bar still, then move, to steer the cursor in any direction"
     ]
     /// Shows each one-time tip once, on a later keyboard appearance each.
     func showNextTipIfNeeded() {
@@ -1945,6 +2703,11 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         touchAdaptation = TouchAdaptation(); touchAdaptationLoaded = false
         language.release()
         feedback = nil
+        engine.forgetDeclinedCorrections(); engine.endSnippetSession()
+        pull = nil; hidePullLabel(); cancelTrackpad()
+        barEntries = []; suggestionBar.show([])
+        // Not resolved: the text is offered again while its request is current.
+        pendingDictation = nil
         clearModifiers(); isScrubbing = false
         activeKeyPresses = []; keyPresses = [:]; shiftHeld = false; shiftUsed = false
         if needsKeyRebuild { needsKeyRebuild = false; rebuild() }
@@ -1961,7 +2724,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     private func showPreview(for key: KeyButton) {
         guard preferences.settings.keyPreviews, case .text(let text) = key.action, text.count == 1 else { return }
         hidePreview()
-        let preview = UILabel(frame: CGRect(x: max(2, min(bounds.width - 54, key.frame.midX - 26)), y: max(44, key.frame.minY - 42), width: 52, height: 52))
+        let preview = UILabel(frame: CGRect(x: max(2, min(bounds.width - 54, key.frame.midX - 26)), y: max(builtStyle == .everyday ? safeAreaInsets.top : 44, key.frame.minY - 42), width: 52, height: 52))
         let upper = keyPresses[ObjectIdentifier(key)]?.uppercase ?? (uppercase || shiftHeld)
         preview.text = upper ? text.uppercased() : text
         preview.textAlignment = .center
@@ -1980,7 +2743,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         guard !isEditingSnippet else { return }
         guard !UIAccessibility.isVoiceOverRunning, !UIAccessibility.isSwitchControlRunning,
             preferences.settings.cursorScrubbing, preferences.settings.compatibility != .terminal, modifiers.isEmpty else { return }
-        if gesture.state == .began { invalidateSwipeContext(); scrubTranslation = 0; isScrubbing = true; hidePreview() }
+        if gesture.state == .began { cancelTrackpad(); invalidateSwipeContext(); scrubTranslation = 0; isScrubbing = true; hidePreview() }
         let x = gesture.translation(in: self).x
         let steps = Int((x - scrubTranslation) / 12)
         if steps != 0 {
@@ -1993,7 +2756,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         guard !isEditingSnippet, alternatesPopup == nil else { return false }
         guard !UIAccessibility.isVoiceOverRunning, !UIAccessibility.isSwitchControlRunning else { return false }
         if gestureRecognizer.view is KeyButton {
-            return preferences.settings.cursorScrubbing && preferences.settings.compatibility != .terminal && modifiers.isEmpty
+            // Once the hold has become the trackpad, the key keeps the touch.
+            return !trackpadActive && preferences.settings.cursorScrubbing && preferences.settings.compatibility != .terminal && modifiers.isEmpty
         }
         guard preferences.settings.swipeTyping, preferences.settings.smartEditingEnabled, !numbers, !functionLayer, modifiers.isEmpty else { return false }
         let point = gestureRecognizer.location(in: self)

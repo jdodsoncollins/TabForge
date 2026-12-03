@@ -41,6 +41,22 @@ struct AppRootView: View {
     @Environment(PreferencesStore.self) private var preferences
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = AppTab.playground
+    @State private var settingsPath: [SettingsRoute] = []
+    @State private var report: DeviceCheckReport?
+    @State private var dictation: DictationTicket?
+    private let uiTesting: Bool
+    /// Where dictated text waits for the keyboard. UI tests use a temporary
+    /// file and never touch the installed keyboard's folder.
+    private let handoff: DictationHandoffFile?
+
+    init() {
+        let uiTesting = ProcessInfo.processInfo.arguments.contains("--uitesting")
+        self.uiTesting = uiTesting
+        handoff = uiTesting
+            ? DictationHandoffFile(url: URL.temporaryDirectory.appending(path: "ui-testing-" + DictationResult.fileName, directoryHint: .notDirectory))
+            : DictationHandoffFile.appGroup()
+    }
+
     var body: some View {
         TabView(selection: $tab) {
             Tab("Playground", systemImage: "chevron.left.forwardslash.chevron.right", value: .playground) {
@@ -50,12 +66,68 @@ struct AppRootView: View {
                 NavigationStack { LayoutsView() }
             }
             Tab("Settings", systemImage: "slider.horizontal.3", value: .settings) {
-                NavigationStack { SettingsView() }
+                NavigationStack(path: $settingsPath) {
+                    SettingsView()
+                        .navigationDestination(for: SettingsRoute.self) { route in destination(route) }
+                }
             }
         }
         .onOpenURL { url in
-            if url.scheme == "tabforge", url.host == "settings" { tab = .settings }
+            if let link = TabForgeLink(url: url) { open(link) }
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { preferences.refresh() } }
+        .fullScreenCover(item: $dictation) { ticket in
+            DictationView(ticket: ticket, handoff: handoff, startsRecording: !uiTesting)
+                .environment(preferences)
+                .tint(Color(uiColor: ScriptTheme.accent))
+        }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { activate() } }
+        .task {
+            activate()
+            // UI tests open a link the way the keyboard would.
+            let arguments = ProcessInfo.processInfo.arguments
+            if uiTesting, let index = arguments.firstIndex(of: "--link"), arguments.indices.contains(index + 1),
+               let url = URL(string: arguments[index + 1]), let link = TabForgeLink(url: url) { open(link) }
+        }
+    }
+
+    @ViewBuilder private func destination(_ route: SettingsRoute) -> some View {
+        switch route {
+        case .typing: TypingOptionsView()
+        case .words: WordsView()
+        case .gestures: GesturesView()
+        case .labs: LabsView()
+        case .fullAccess: FullAccessView()
+        case .trust: TrustView()
+        case .deviceChecks: DeviceChecksView(report: $report)
+        }
+    }
+
+    /// Picks up what changed while the app was away: the shared settings,
+    /// words the keyboard saved for the app, and dictated text nobody collected.
+    private func activate() {
+        preferences.refresh()
+        preferences.mergeSavedWords()
+        handoff?.removeIfExpired()
+    }
+
+    /// A link from the keyboard. Links carry a screen to show, a random
+    /// request number, or measurements; never typed text.
+    private func open(_ link: TabForgeLink) {
+        switch link {
+        case .settings: show([])
+        case .fullAccess: show([.fullAccess])
+        case .words: show([.words])
+        case .checks(let received):
+            report = received
+            show([.deviceChecks])
+        case .dictate(let id):
+            dictation = DictationTicket(id: id)
+        }
+    }
+
+    private func show(_ path: [SettingsRoute]) {
+        dictation = nil
+        tab = .settings
+        settingsPath = path
     }
 }

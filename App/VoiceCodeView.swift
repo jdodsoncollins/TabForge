@@ -1,4 +1,5 @@
 import SwiftUI
+import KeyboardCore
 @preconcurrency import Speech
 @preconcurrency import AVFoundation
 
@@ -25,6 +26,8 @@ final class SpeechRecorder {
     private(set) var isPreparing = false
     private(set) var isFinalizing = false
     var error: String?
+    /// True when the last start stopped because a permission is off.
+    private(set) var needsPermission = false
     @ObservationIgnored private let authorizeSpeech: () async -> Bool
     @ObservationIgnored private let authorizeMicrophone: () async -> Bool
     @ObservationIgnored private let makeSession: SessionFactory
@@ -51,16 +54,16 @@ final class SpeechRecorder {
 
     func start() async {
         guard !isPreparing, !isRecording, !isFinalizing else { return }
-        isPreparing = true; error = nil
+        isPreparing = true; error = nil; needsPermission = false
         generation += 1
         let activeGeneration = generation
         defer { if generation == activeGeneration { isPreparing = false } }
         let speechAllowed = await authorizeSpeech()
         guard generation == activeGeneration, !Task.isCancelled else { return }
-        guard speechAllowed else { error = "Enable Speech Recognition for TabForge in Settings to use voice input."; return }
+        guard speechAllowed else { needsPermission = true; error = "Enable Speech Recognition for TabForge in Settings to use voice input."; return }
         let micAllowed = await authorizeMicrophone()
         guard generation == activeGeneration, !Task.isCancelled else { return }
-        guard micAllowed else { error = "Enable microphone access for TabForge in Settings to record speech."; return }
+        guard micAllowed else { needsPermission = true; error = "Enable microphone access for TabForge in Settings to record speech."; return }
         do {
             session = try makeSession { [weak self] update in
                 guard let self, self.generation == activeGeneration else { return }
@@ -105,6 +108,14 @@ final class SpeechRecorder {
     }
 }
 
+extension SpeechRecorder {
+    /// For prose handed to the keyboard. The recognizer adds punctuation,
+    /// which voice-to-code leaves to spoken symbol names.
+    static func dictation() -> SpeechRecorder {
+        SpeechRecorder(makeSession: { try OnDeviceSpeechSession(onUpdate: $0, addsPunctuation: true) })
+    }
+}
+
 private enum VoiceSetupError: LocalizedError {
     case unavailable, noAudio
     var errorDescription: String? {
@@ -127,13 +138,14 @@ private final class OnDeviceSpeechSession: SpeechCaptureSession {
     private var hasTap = false
     private var audioSessionActive = false
 
-    init(onUpdate: @escaping SpeechRecorder.ResultHandler) throws {
+    init(onUpdate: @escaping SpeechRecorder.ResultHandler, addsPunctuation: Bool = false) throws {
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")), recognizer.isAvailable,
               recognizer.supportsOnDeviceRecognition else { throw VoiceSetupError.unavailable }
         self.recognizer = recognizer
         self.onUpdate = onUpdate
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
+        request.addsPunctuation = addsPunctuation
     }
 
     func start() throws {
@@ -233,24 +245,5 @@ struct VoiceCodeView: View {
             .onDisappear { recorder.cancel() }
             .onChange(of: scenePhase) { _, phase in if phase != .active { recorder.cancel() } }
         }
-    }
-}
-
-enum SpokenCode {
-    static func convert(_ text: String) -> String {
-        let symbols: [(String, String)] = [
-            ("open angle bracket", "<"), ("close angle bracket", ">"),
-            ("open square bracket", "["), ("close square bracket", "]"),
-            ("open parenthesis", "("), ("close parenthesis", ")"),
-            ("open bracket", "["), ("close bracket", "]"),
-            ("open brace", "{"), ("close brace", "}"),
-            ("double quote", "\""), ("single quote", "'"),
-            ("new line", "\n"), ("semicolon", ";"), ("colon", ":"),
-            ("underscore", "_"), ("backtick", "`"), ("equals", "="),
-            ("ampersand", "&"), ("pipe", "|"), ("tab", "\t")
-        ]
-        return symbols.reduce(text) { result, entry in
-            result.replacingOccurrences(of: "\\b" + entry.0 + "\\b", with: entry.1, options: [.regularExpression, .caseInsensitive])
-        }.replacingOccurrences(of: " *\n *", with: "\n", options: .regularExpression)
     }
 }

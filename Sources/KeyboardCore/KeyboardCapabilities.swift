@@ -2,25 +2,47 @@ import Foundation
 
 /// A feature that iOS allows a keyboard extension only with Full Access.
 ///
-/// TabForge does not request Full Access, so none of these can run in the
-/// keyboard today. When a later version requests it, each feature still stays
-/// off until the person turns it on in the keyboard (see
-/// `KeyboardSettings.enabledFullAccessFeatures`). Everything else must keep
-/// working without Full Access.
+/// TabForge asks for Full Access as an option and works fully without it.
+/// Granting it turns nothing on: each feature stays off until the person
+/// turns it on in the keyboard (see
+/// `KeyboardSettings.enabledFullAccessFeatures`). Even with Full Access the
+/// keyboard makes no network requests.
 public enum FullAccessFeature: String, CaseIterable, Sendable {
     /// Taptic feedback on key presses. Without Full Access iOS keeps a
     /// keyboard from vibrating, so TabForge plays the system key click instead.
     case haptics
+    /// A key that inserts the clipboard's text when pressed.
+    case pasteKey
+    /// Copies words added in the keyboard to the companion app's list.
+    case saveWords
+    /// Records speech in the keyboard itself. Also a Labs feature.
+    case dictation
 
     public var title: String {
         switch self {
         case .haptics: "Haptic feedback"
+        case .pasteKey: "Paste key"
+        case .saveWords: "Save added words to the app"
+        case .dictation: "Dictate inside the keyboard"
         }
     }
 
     public var detail: String {
         switch self {
         case .haptics: "iOS lets a keyboard vibrate only with Full Access. Key click sounds work without it."
+        case .pasteKey: "Reads the clipboard only at the moment you press Paste, and inserts its text. Nothing is kept."
+        case .saveWords: "Words you add from the suggestion bar are written to the file TabForge shares with its app, so they appear in the app’s list. Without this they stay in the keyboard."
+        case .dictation: "Uses the microphone in the keyboard with on-device recognition. Without this, the Dictate key opens the TabForge app to record."
+        }
+    }
+
+    /// What the feature touches, shown beside its switch.
+    public var access: String {
+        switch self {
+        case .haptics: "Uses: the Taptic Engine"
+        case .pasteKey: "Uses: the clipboard, when you press the key"
+        case .saveWords: "Uses: the shared TabForge settings folder"
+        case .dictation: "Uses: the microphone and on-device speech recognition"
         }
     }
 }
@@ -39,7 +61,7 @@ public struct KeyboardCapabilities: Equatable, Sendable {
     /// Mirrors `RequestsOpenAccess` in the keyboard's Info.plist. A hosted
     /// test fails if the two disagree, so turning this on is a deliberate,
     /// reviewed change that must also update PRIVACY.md and the website policy.
-    public static let requestsFullAccess = false
+    public static let requestsFullAccess = true
 
     public var host: KeyboardHost
 
@@ -57,6 +79,8 @@ public struct KeyboardCapabilities: Equatable, Sendable {
         case .companionApp:
             switch feature {
             case .haptics: settings.haptics
+            // The previews have no host clipboard, shared words or recorder to act on.
+            case .pasteKey, .saveWords, .dictation: false
             }
         case .keyboardExtension(let granted):
             granted && settings.enabledFullAccessFeatures.contains(feature)

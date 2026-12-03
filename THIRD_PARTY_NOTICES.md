@@ -1,8 +1,8 @@
 # Third-party notices and asset provenance
 
-TabForge's original code and documentation are available under the [MIT license](LICENSE). The upstream notices below apply to the identified palette, dictionary, and word-frequency material and must be retained when redistributing it. TabForge's license does not replace Apple's platform terms or grant rights in third-party names and trademarks.
+TabForge's original code and documentation are available under the [MIT license](LICENSE). The upstream notices below apply to the identified palette, dictionary, word-frequency, word-pair, emoji-name and adapted-code material and must be retained when redistributing it. TabForge's license does not replace Apple's platform terms or grant rights in third-party names and trademarks.
 
-The app currently has no third-party package dependency. Its Swift package dependency is the local `KeyboardCore` target. The app uses Apple's system frameworks rather than bundling their implementations.
+The app has no third-party package dependency. Its Swift package dependency is the local `KeyboardCore` target. The app uses Apple's system frameworks, including Speech and WebKit, rather than bundling their implementations. Two source files are adapted from the Hex project and credited below.
 
 ## Nord palette
 
@@ -133,6 +133,83 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## English word pairs
+
+`Sources/KeyboardCore/Resources/english-pairs.bin` lists 228,338 pairs of consecutive English words over 16,323 of the bundled ESDB words, each with a rounded cost. Autocorrect, suggestions and missed-space repair use it to weigh the word before the cursor. The pairs come from `frequency_bigramdictionary_en_243_342.txt` in [SymSpell](https://github.com/wolfgarbe/SymSpell), as packaged in [symspellpy](https://github.com/mammothb/symspellpy) 6.9.0, under the same MIT license reproduced above, and SymSpell credits the underlying counts to the [Google Books Ngram](https://books.google.com/ngrams) data under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/). TabForge kept only pairs whose two words are already in its vocabulary and reduced the counts to rounded costs in its own binary layout. The pinned source, checksums, and reproducible importer are documented in [the word-pair provenance](docs/word-pairs.md). No package code is bundled.
+
+## Emoji shortcodes
+
+`Sources/KeyboardCore/Resources/emoji-shortcodes.txt` maps 1,913 shortcode names, such as `rocket`, to emoji. The names come from `db/emoji.json` in GitHub's [gemoji](https://github.com/github/gemoji) 4.1.0, under the license below. No gemoji code or images are bundled; the emoji themselves are Unicode characters drawn by the system font. GitHub does not sponsor or endorse TabForge. The pinned source, checksum, and reproducible importer are documented in [the shortcode provenance](docs/emoji-shortcodes.md).
+
+```text
+Copyright (c) 2019 GitHub, Inc.
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## Hex
+
+[Hex](https://github.com/anomalyco/hex) is an open-source dictation app and keyboard. TabForge was studied against Hex revision `97b645b` (December 1, 2026) and uses the following from it, under the MIT license below. Hex's authors do not sponsor or endorse TabForge.
+
+- **The `hex.words` file format.** TabForge reads and writes words files in the format Hex publishes in `docs/specs/hex-words.md`, so one list can serve both apps. `Sources/KeyboardCore/WordsFile.swift` is TabForge's own implementation of that description; no Hex reader or writer code is included. See [the words file notes](docs/words-file.md). The app declares Hex's `anomaly.hex.words` file type as an imported type, which is how iOS expects an app to refer to a type another app owns.
+- **Opening the containing app from the keyboard.** `KeyboardExtension/ContainingAppOpener.swift` is adapted from Hex's `ios/HEXKeyboard/ContainingAppOpener.swift`.
+- **Microphone capture through a hidden web view.** The capture approach in `KeyboardExtension/KeyboardDictation.swift` (a hidden `WKWebView`, `getUserMedia`, and a script processor that posts PCM samples) is adapted from Hex's `ios/HEXKeyboard/KeyboardWebCapture.swift`. Recognition in TabForge uses Apple's on-device speech recognizer; no Hex speech model or model code is included.
+
+Each adapted file carries the same credit in its header.
+
+```text
+MIT License
+
+Copyright (c) 2026 Christopher Langton
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Starter programming terms
+
+The built-in list of programming terms in `Sources/KeyboardCore/UserVocabulary.swift` was written for TabForge. It is a list of names, such as GitHub, TypeScript and kubectl, so the keyboard leaves them alone and restores their capitals. The names belong to their owners; listing them implies no endorsement.
+
+## Studied but not included
+
+EFKey is a closed-source keyboard that was studied only from its public description. No EFKey code, data, or assets are included. Ideas that are common to keyboards, such as a suggestion bar or pull-down gestures on keys, are implemented independently.
+
+Hex's downloadable speech models (Parakeet and others) and its model runtime are not included, and TabForge does not download a model.
 
 ## Researched swipe alternatives
 

@@ -1,0 +1,11 @@
+TabForge 2.0 is a large update, so please type with it in the apps you use every day and tell me what gets in your way.
+
+New for everyday typing: an Everyday keyboard style on the familiar rows (gear, Keyboard style), a suggestion bar, corrections and suggestions that use the previous word, long-press accents, and a space bar that becomes a trackpad when you hold it still and then move. New for code: pull down on a letter to run a shortcut, arithmetic answered in the bar (try 0x1F + 2), case conversion, snippets with tab stops, your own word list with built-in programming terms, and import and export of .hexwords files. Emoji shortcodes and a few other experiments are under Labs and are off until you turn them on.
+
+Dictate: the mic key opens the TabForge app, which records on your device. Review the text, tap Send to the keyboard, and go back to the app you were in; the keyboard inserts it. Please tell me whether the app opened and whether the text arrived.
+
+Full Access is now optional. Everything above works with it off. With it on, you can switch on haptics, a Paste key, saving words you add in the keyboard to the app, and dictation inside the keyboard (Labs, experimental). Nothing turns on by itself, and the keyboard still makes no network requests.
+
+One favor: in any app, open the gear, choose Diagnostics, then "Send this report to the TabForge app", once with Full Access off. It shows whether the keyboard can read your settings and how much memory iOS gives it on your device. The report holds numbers only, never what you typed.
+
+Not yet proven on real devices: opening the app from the keyboard in every host, the memory figures, and dictation inside the keyboard.

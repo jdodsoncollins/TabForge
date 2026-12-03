@@ -264,6 +264,7 @@ struct PreferencesStoreTests {
         let attributes = (keyboard.object(forInfoDictionaryKey: "NSExtension") as? [String: Any])?["NSExtensionAttributes"] as? [String: Any]
         let requestsOpenAccess = attributes?["RequestsOpenAccess"] as? Bool ?? false
         #expect(requestsOpenAccess == KeyboardCapabilities.requestsFullAccess)
-        #expect(!requestsOpenAccess)
+        // Optional since 2.0: asked for, never needed for typing.
+        #expect(requestsOpenAccess)
     }
 }

@@ -18,8 +18,22 @@ public struct TouchCorrector: Sendable {
     static let priorWeight = 0.35
     /// Words used in the current document rank like common words.
     static let documentZipf = 5.0
+    /// A word that often follows the previous one is judged by that chance
+    /// instead of its overall frequency, when that helps it. A chance of
+    /// about 1 in 25 counts like the most common word.
+    static let contextFreeCost = 1.4
+    /// Cost of a space the person skipped between two words.
+    static let missedSpace = 1.5
+    /// Two exact words are joined only if the second follows the first at
+    /// least this often (as a cost); a corrected second word must be likelier.
+    static let missedSpaceExactCost = 3.0, missedSpaceCorrectedCost = 2.0
+    static let missedSpaceChannel = 2.2
 
-    public init(lexicon: Lexicon) { self.lexicon = lexicon }
+    /// Bundled word pairs, when memory allows. Without them correction uses
+    /// word frequency alone and does not repair missed spaces.
+    public let pairs: WordPairModel?
+
+    public init(lexicon: Lexicon, pairs: WordPairModel? = nil) { self.lexicon = lexicon; self.pairs = pairs }
 
     /// Whether a word is listed or used elsewhere in the document. Known words
     /// are never corrected.
@@ -31,12 +45,15 @@ public struct TouchCorrector: Sendable {
     /// is known or no candidate is close enough. `touches` holds one tap point
     /// per letter, in the coordinate space `geometry` was built from; a nil
     /// point, or a count that does not match, falls back to key centers.
+    /// `previous` is the word before this one in the same sentence, if any.
+    /// The result may be two words when a space was skipped ("ofthe").
     public func correction(
         for typed: String,
         touches: [SwipePoint?] = [],
         geometry: KeyGeometry = .qwerty,
         adaptation: TouchAdaptation? = nil,
-        document: DocumentVocabulary = .init()
+        document: DocumentVocabulary = .init(),
+        previous previousWord: String? = nil
     ) -> String? {
         guard let letters = Lexicon.normalized(typed), letters.count >= 2,
               !isKnown(typed, document: document) else { return nil }
@@ -109,8 +126,8 @@ public struct TouchCorrector: Sendable {
         }
 
         var best: (word: String, total: Double)?
-        func consider(_ word: ArraySlice<UInt8>, zipf: Double, index: Int?) {
-            let prior = Self.prior(zipf)
+        func consider(_ word: ArraySlice<UInt8>, zipf: Double, index: Int?, prior override: Double? = nil) {
+            let prior = override ?? Self.prior(zipf)
             let bound = min(maximumChannel, (best?.total ?? .infinity) - prior)
             guard bound >= 0, let cost = channel(word, bound: bound) else { return }
             let total = cost + prior
@@ -131,7 +148,61 @@ public struct TouchCorrector: Sendable {
             let zipf = max(lexicon.zipf(word) ?? Lexicon.unmeasuredZipf, Self.documentZipf)
             consider(ArraySlice(word.utf8), zipf: zipf, index: nil)
         }
+        if let pairs {
+            if let previousWord {
+                // Words that often follow the previous one get a second look
+                // with that chance as their prior. This can only help a word.
+                var buffer: [UInt8] = []
+                pairs.forEachSuccessor(of: previousWord) { word, cost in
+                    guard word.count >= 2, abs(word.count - n) <= window else { return }
+                    buffer.replaceSubrange(buffer.startIndex..., with: word)
+                    consider(buffer[...], zipf: 0, index: nil, prior: Self.contextPrior(cost))
+                }
+            }
+            if let split = missedSpace(letters, substitution: substitution, pairs: pairs),
+               split.total < (best?.total ?? .infinity) {
+                return split.words
+            }
+        }
         return best?.word
+    }
+
+    /// Two words the letters most likely stand for with the space left out:
+    /// both typed exactly, or the first exactly and the second with letters
+    /// swapped for near keys. The pair must be a common one.
+    private func missedSpace(_ letters: [UInt8], substitution: [Double], pairs: WordPairModel) -> (words: String, total: Double)? {
+        let n = letters.count
+        guard (3...24).contains(n) else { return nil }
+        var best: (words: String, total: Double)?
+        for split in 1..<n where n - split >= 1 {
+            let left = String(decoding: letters[..<split], as: UTF8.self)
+            guard pairs.knows(left), split >= 2 || left == "a" || left == "i" else { continue }
+            let right = String(decoding: letters[split...], as: UTF8.self)
+            if n - split >= 2 || right == "a" || right == "i",
+               let cost = pairs.cost(previous: left, next: right), cost <= Self.missedSpaceExactCost {
+                let total = Self.missedSpace + Self.contextPrior(cost)
+                if total < best?.total ?? .infinity { best = (left + " " + right, total) }
+            }
+            guard n - split >= 2 else { continue }
+            pairs.forEachSuccessor(of: left) { word, cost in
+                guard word.count == n - split, cost <= Self.missedSpaceCorrectedCost else { return }
+                var channel = 0.0
+                for (offset, letter) in word.enumerated() where letter != letters[split + offset] {
+                    channel += substitution[(split + offset) * 26 + Int(letter - 97)]
+                    if channel > Self.missedSpaceChannel { return }
+                }
+                guard channel > 0 else { return }
+                let total = Self.missedSpace + channel + Self.contextPrior(cost)
+                if total < best?.total ?? .infinity {
+                    best = (left + " " + String(decoding: word, as: UTF8.self), total)
+                }
+            }
+        }
+        return best
+    }
+
+    static func contextPrior(_ cost: Double) -> Double {
+        Self.priorWeight * max(0, cost - contextFreeCost) * log(10)
     }
 
     /// Negative log probability of a word from its Zipf frequency, scaled.

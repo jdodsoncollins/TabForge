@@ -16,7 +16,7 @@ struct SettingsView: View {
         if preferences.sharingFailed {
             return "TabForge couldn’t save your latest changes for the keyboard. Try the change again; the keyboard keeps its current settings until then."
         }
-        return "Change settings and snippets with the gear on the Playground keyboard, in Layouts, or in Themes. TabForge in other apps picks them up the next time it opens. Changes made with the gear in other apps stay in that keyboard: without Full Access it can read this app’s settings but can’t send its own back."
+        return "Change settings, words and snippets here, with the gear on the Playground keyboard, in Layouts, or in Themes. TabForge in other apps picks them up the next time it opens. Changes made with the gear in other apps stay in that keyboard: it reads this app’s settings and doesn’t send its own back."
     }
 
     var body: some View {
@@ -42,15 +42,33 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.sharingStatus")
             } header: { Text("Keyboard setup") }
             Section {
+                NavigationLink(value: SettingsRoute.typing) { Label("Typing & suggestions", systemImage: "text.cursor") }
+                    .accessibilityIdentifier("settings.typing")
+                NavigationLink(value: SettingsRoute.words) { Label("Your words", systemImage: "character.book.closed") }
+                    .accessibilityIdentifier("settings.words")
+                NavigationLink(value: SettingsRoute.gestures) { Label("Pull-down shortcuts", systemImage: "arrow.down.to.line") }
+                    .accessibilityIdentifier("settings.gestures")
+                NavigationLink(value: SettingsRoute.labs) { Label("Labs", systemImage: "flask") }
+                    .accessibilityIdentifier("settings.labs")
+            } header: { Text("Keyboard") } footer: {
+                Text("The Everyday style, the suggestion bar, your word list, what pulling down on a letter does, and features still being proven.")
+            }
+            Section {
+                NavigationLink(value: SettingsRoute.fullAccess) { Label("About Full Access", systemImage: "lock.open") }
+                    .accessibilityIdentifier("settings.fullAccess")
                 ForEach(FullAccessFeature.allCases, id: \.self) { feature in
-                    DescribedSettingsRow(title: feature.title, detail: feature.detail, symbol: Self.symbol(for: feature))
+                    DescribedSettingsRow(title: feature.title, detail: feature.detail, symbol: feature.symbol)
                 }
             } header: { Text("Full Access") } footer: {
-                Text("TabForge doesn’t request Full Access, and every other feature works without it. If a later version asks for it, each feature that needs it will stay off until you turn it on in the keyboard.")
+                Text("Full Access is optional, and everything else in TabForge works without it. Allowing it turns nothing on: each of these has its own switch in the keyboard’s gear menu and stays off until you turn it on. The keyboard makes no network requests either way.")
             }
             Section("Help") {
                 NavigationLink { SmartInputInfoView() } label: { Label("Voice, swipe & Apple Intelligence", systemImage: "waveform") }
                 NavigationLink { CompatibilityInfoView() } label: { Label("Terminal & remote compatibility", systemImage: "terminal") }
+                NavigationLink(value: SettingsRoute.trust) { Label("What TabForge can see", systemImage: "eye") }
+                    .accessibilityIdentifier("settings.trust")
+                NavigationLink(value: SettingsRoute.deviceChecks) { Label("Device checks", systemImage: "stethoscope") }
+                    .accessibilityIdentifier("settings.deviceChecks")
             }
             Section {
                 NavigationLink { OpenSourceLicensesView() } label: {
@@ -76,7 +94,7 @@ struct SettingsView: View {
             Section {
                 LabeledContent("Version", value: Self.appVersion)
                 LabeledContent("Requires", value: "iOS / iPadOS 27.0")
-                Text("The keyboard extension does not log or transmit keystrokes. TabForge saves your playground draft, preferences, and snippets on this device. Apps you type into and Apple’s system services follow their own privacy policies.")
+                Text("The keyboard extension does not log or transmit keystrokes. TabForge saves your playground draft, preferences, snippets and word lists on this device. Apps you type into and Apple’s system services follow their own privacy policies.")
                     .font(.footnote).foregroundStyle(.secondary)
             } header: { Text("About TabForge") }
             Section {
@@ -99,7 +117,7 @@ struct SettingsView: View {
                 )
                 .accessibilityIdentifier("settings.attribution.uikit")
                 AttributionLink(
-                    title: "Apple Speech", detail: "On-device voice recognition in the companion playground.",
+                    title: "Apple Speech", detail: "On-device speech recognition for dictation and voice to code.",
                     symbol: "waveform", destination: URL(string: "https://developer.apple.com/documentation/speech")!
                 )
                 .accessibilityIdentifier("settings.attribution.speech")
@@ -109,7 +127,7 @@ struct SettingsView: View {
                 )
                 .accessibilityIdentifier("settings.attribution.esdb")
                 AttributionLink(
-                    title: "SymSpell", detail: "English word frequencies from Wolf Garbe’s SymSpell, via symspellpy (MIT), used to rank corrections and swipe matches.",
+                    title: "SymSpell", detail: "English word and word-pair frequencies from Wolf Garbe’s SymSpell, via symspellpy (MIT), used to rank corrections, suggestions and swipe matches.",
                     symbol: "chart.bar", destination: URL(string: "https://github.com/wolfgarbe/SymSpell")!
                 )
                 .accessibilityIdentifier("settings.attribution.symspell")
@@ -118,6 +136,21 @@ struct SettingsView: View {
                     symbol: "books.vertical", destination: URL(string: "https://books.google.com/ngrams")!
                 )
                 .accessibilityIdentifier("settings.attribution.ngram")
+                AttributionLink(
+                    title: "gemoji", detail: "Emoji names from GitHub’s gemoji (MIT) for the emoji shortcodes in Labs.",
+                    symbol: "face.smiling", destination: URL(string: "https://github.com/github/gemoji")!
+                )
+                .accessibilityIdentifier("settings.attribution.gemoji")
+                AttributionLink(
+                    title: "Hex", detail: "The open .hexwords words file format, and adapted code for opening this app from the keyboard and for the keyboard’s microphone capture (MIT, © 2026 Christopher Langton).",
+                    symbol: "hexagon", destination: URL(string: "https://github.com/anomalyco/hex")!
+                )
+                .accessibilityIdentifier("settings.attribution.hex")
+                AttributionLink(
+                    title: "WebKit", detail: "Apple’s web view, used only to reach the microphone for dictation inside the keyboard (Labs). It loads nothing from the internet.",
+                    symbol: "safari", destination: URL(string: "https://developer.apple.com/documentation/webkit")!
+                )
+                .accessibilityIdentifier("settings.attribution.webkit")
                 AttributionLink(
                     title: "Nord", detail: "Colors adapted for the Nord keyboard theme.",
                     symbol: "paintpalette", destination: URL(string: "https://www.nordtheme.com")!
@@ -143,12 +176,6 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .sheet(isPresented: $showSetup) { SetupView() }
-    }
-
-    private static func symbol(for feature: FullAccessFeature) -> String {
-        switch feature {
-        case .haptics: "iphone.radiowaves.left.and.right"
-        }
     }
 }
 
@@ -316,7 +343,12 @@ struct SmartInputInfoView: View {
             }
             Section("Voice to code") {
                 Text("Use the microphone in the playground to dictate on device, review the result, and insert it at the cursor. Spoken punctuation such as ‘open brace’, ‘new line’, and ‘tab’ can be converted into code symbols.")
-                Text("The keyboard extension leaves iOS’s system dictation key enabled. If the host doesn’t show it, switch to the Apple keyboard with the globe. Extensions cannot record microphone audio directly.").foregroundStyle(.secondary)
+                Text("The Dictate key on the keyboard opens this app to record, because iOS doesn’t let a keyboard record without Full Access. You review the text, send it, and go back to where you were typing, where the keyboard inserts it once. The text waits on this device for up to five minutes and is then removed.").foregroundStyle(.secondary)
+                Text("iOS’s own dictation key stays available wherever the host shows it. Dictating inside the keyboard itself is a Labs feature that needs Full Access and is not yet proven on every device.").foregroundStyle(.secondary)
+            }
+            Section("Suggestions & the Everyday style") {
+                Text("The Everyday style follows Apple’s rows and puts suggestions in a bar above the keys. Suggestions come from bundled word lists and from the word before the cursor, worked out on this device. Nothing you type is stored or used to learn from.")
+                Text("Hold the space bar still, then move, to steer the cursor like a trackpad. Pull down on a letter to run its shortcut. Type arithmetic such as 0x1F + 2 and the bar offers the result.").foregroundStyle(.secondary)
             }
             Section("Swipe typing · beta") {
                 Text("Slide across letter keys to write English words and programming terms. Open the gear menu → Swipe alternatives to choose another match. The dictionary is bundled offline, and names already used in the text around the cursor can be swiped in their own spelling. Recognition remains experimental; other identifiers and other languages may need tap typing.")

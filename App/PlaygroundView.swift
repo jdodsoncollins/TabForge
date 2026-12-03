@@ -133,13 +133,13 @@ struct SetupView: View {
                     Link(destination: URL(string: UIApplication.openSettingsURLString)!) { Label("Open Settings", systemImage: "arrow.up.forward.app") }
                 }
                 Section("Keyboard settings") {
-                    Text("Change preferences and snippets with the gear on the Playground keyboard, or on TabForge in any app. Full Access is not requested.")
-                    Text("The keyboard picks up changes made in this app the next time it opens. Changes made in the keyboard stay there, because without Full Access it can’t send them back to this app.")
+                    Text("Change preferences and snippets with the gear on the Playground keyboard, or on TabForge in any app. Full Access is optional: everything except a few clearly marked extras works without it.")
+                    Text("The keyboard picks up changes made in this app the next time it opens. Changes made in the keyboard stay there; it doesn’t send its settings back to this app.")
                         .foregroundStyle(.secondary)
                 }
                 Section("App compatibility") {
                     Text("Code editor mode suits normal text fields. Choose Terminal · ANSI only when your terminal accepts raw control sequences. Remote desktop mode sends literal text and tabs. Remote clients determine how those inputs reach the remote computer.")
-                    Text("iOS uses the system keyboard for password and phone fields. Apps can also decline custom keyboards. Dictation appears where iOS provides its microphone key; use the globe to switch to the system keyboard when needed.")
+                    Text("iOS uses the system keyboard for password and phone fields. Apps can also decline custom keyboards. The Dictate key opens this app to record and returns the text to the keyboard; iOS’s own microphone key also works where the host shows it.")
                         .foregroundStyle(.secondary)
                 }
             }

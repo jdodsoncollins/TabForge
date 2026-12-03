@@ -60,7 +60,17 @@ targets:
         NSMicrophoneUsageDescription: Record speech when you start dictation or voice-to-code in TabForge.
         NSSpeechRecognitionUsageDescription: Turn your speech into text or code using on-device recognition.
         TabForgeAppGroup: $(TABFORGE_APP_GROUP)
-    # The app writes keyboard settings to this group; the keyboard only reads them.
+        # Hex owns this file type. TabForge imports it to read and write
+        # words files, whether or not Hex is installed.
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: anomaly.hex.words
+            UTTypeDescription: Hex words file
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [hexwords]
+              public.mime-type: [application/vnd.anomaly.hex-words+json]
+    # The app writes keyboard settings to this group. The keyboard reads them
+    # and, with Full Access and the person's switch, saves added words there.
     entitlements:
       path: Configuration/App.entitlements
       properties:

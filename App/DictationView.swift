@@ -1,0 +1,149 @@
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+import KeyboardCore
+@preconcurrency import AVFoundation
+
+/// A request from the keyboard's Dictate key.
+struct DictationTicket: Identifiable, Hashable {
+    let id: UUID
+}
+
+/// Records speech for the keyboard. iOS does not let a keyboard record
+/// without Full Access, so the Dictate key opens this screen. The person
+/// reviews the text, sends it, and returns to the app they were typing in,
+/// where the keyboard inserts it once. Speech is recognized on the device;
+/// the audio is never stored, and the text is removed once it is collected
+/// or five minutes pass.
+struct DictationView: View {
+    let ticket: DictationTicket
+    let handoff: DictationHandoffFile?
+    var startsRecording = true
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(PreferencesStore.self) private var preferences
+    @State private var recorder = SpeechRecorder.dictation()
+    @AppStorage("dictation.spokenSymbols") private var convertSymbols = false
+    @State private var sent = false
+    @State private var copied = false
+    @State private var problem: String?
+
+    private var result: String {
+        let replaced = WordsFile.apply(preferences.settings.replacements, to: recorder.transcript)
+        return convertSymbols ? SpokenCode.convert(replaced) : replaced
+    }
+
+    private var busy: Bool { recorder.isPreparing || recorder.isRecording || recorder.isFinalizing }
+    private var isEmpty: Bool { result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if sent { sentSection } else { recordSection }
+                if !sent {
+                    Section("Text") {
+                        TextEditor(text: $recorder.transcript).frame(minHeight: 120)
+                            .accessibilityLabel("Dictated text")
+                            .accessibilityIdentifier("dictation.text")
+                            .disabled(busy)
+                        Toggle("Convert spoken symbols to code", isOn: $convertSymbols)
+                        if convertSymbols || !preferences.settings.replacements.isEmpty, !isEmpty, result != recorder.transcript {
+                            Text(result).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                                .accessibilityIdentifier("dictation.preview")
+                        }
+                    }
+                    Section {
+                        Button("Send to the keyboard", systemImage: "keyboard", action: send)
+                            .disabled(isEmpty || busy || handoff == nil)
+                            .accessibilityIdentifier("dictation.send")
+                        Button(copied ? "Copied" : "Copy instead", systemImage: copied ? "checkmark" : "doc.on.doc", action: copy)
+                            .disabled(isEmpty || busy)
+                            .accessibilityIdentifier("dictation.copy")
+                        if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+                    } footer: {
+                        Text(handoff == nil
+                             ? "This build can’t pass text to the keyboard, so copy it and paste it where you were typing."
+                             : "Speech is recognized on this device. The text waits for the keyboard for up to five minutes and is then removed. A copy stays on this device’s clipboard for five minutes.")
+                    }
+                }
+            }
+            .navigationTitle("Dictate").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(sent ? "Done" : "Cancel") { recorder.cancel(); dismiss() }
+                        .accessibilityIdentifier("dictation.close")
+                }
+            }
+            .task { if startsRecording { await recorder.start() } }
+            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.didBecomeInactiveNotification)) { notification in
+                if let context = notification.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext,
+                   context.source == .system { recorder.cancel() }
+            }
+            .onDisappear { recorder.cancel() }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase != .active else { return }
+                recorder.cancel()
+                // Once the text is on its way there is nothing left to do here.
+                if sent, phase == .background { dismiss() }
+            }
+        }
+        .interactiveDismissDisabled(busy)
+    }
+
+    @ViewBuilder private var recordSection: some View {
+        Section {
+            Button {
+                if recorder.isRecording { recorder.finishRecording() } else { Task { await recorder.start() } }
+            } label: {
+                Label(recorder.isRecording ? "Stop" : recorder.isPreparing ? "Preparing…" : recorder.isFinalizing ? "Finishing…" : "Record",
+                      systemImage: recorder.isRecording ? "stop.circle.fill" : "mic.circle.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent).disabled(recorder.isPreparing || recorder.isFinalizing)
+            .accessibilityIdentifier("dictation.record")
+            if recorder.isRecording {
+                Label("Listening", systemImage: "waveform").foregroundStyle(.secondary)
+            }
+            if let error = recorder.error { Text(error).font(.footnote).foregroundStyle(.red) }
+        } footer: {
+            Text("Say what you want typed, then stop. Your replacements from “Your words” are applied.")
+        }
+    }
+
+    @ViewBuilder private var sentSection: some View {
+        Section {
+            Label("Ready for the keyboard", systemImage: "checkmark.circle.fill").font(.headline)
+                .accessibilityIdentifier("dictation.sent")
+            Text("Go back to the app you were typing in. Tap the back link at the top-left corner of the screen, or switch apps. TabForge inserts the text when its keyboard appears.")
+            Text("If the cursor has moved to a different field, the keyboard asks before inserting.").foregroundStyle(.secondary)
+        }
+        Section {
+            Button("Remove the text", systemImage: "trash", role: .destructive) {
+                handoff?.remove()
+                sent = false
+            }
+            .accessibilityIdentifier("dictation.remove")
+        } footer: {
+            Text("The text is removed by itself after five minutes, or as soon as the keyboard collects it.")
+        }
+    }
+
+    private func send() {
+        recorder.cancel()
+        guard let handoff, handoff.write(DictationResult(id: ticket.id, text: result)) else {
+            problem = "The text couldn’t be passed to the keyboard. Copy it instead."
+            return
+        }
+        problem = nil
+        sent = true
+    }
+
+    private func copy() {
+        // Kept on this device, and only as long as the handoff would last.
+        UIPasteboard.general.setItems(
+            [[UTType.utf8PlainText.identifier: result]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(DictationResult.lifetime)])
+        copied = true
+    }
+}

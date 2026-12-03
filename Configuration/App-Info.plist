@@ -39,6 +39,30 @@
 	<string>Turn your speech into text or code using on-device recognition.</string>
 	<key>TabForgeAppGroup</key>
 	<string>$(TABFORGE_APP_GROUP)</string>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Hex words file</string>
+			<key>UTTypeIdentifier</key>
+			<string>anomaly.hex.words</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>hexwords</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.anomaly.hex-words+json</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>

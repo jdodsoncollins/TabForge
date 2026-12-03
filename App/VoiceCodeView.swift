@@ -106,6 +106,14 @@ final class SpeechRecorder {
     }
 }
 
+extension SpeechRecorder {
+    /// For prose handed to the keyboard. The recognizer adds punctuation,
+    /// which voice-to-code leaves to spoken symbol names.
+    static func dictation() -> SpeechRecorder {
+        SpeechRecorder(makeSession: { try OnDeviceSpeechSession(onUpdate: $0, addsPunctuation: true) })
+    }
+}
+
 private enum VoiceSetupError: LocalizedError {
     case unavailable, noAudio
     var errorDescription: String? {
@@ -128,13 +136,14 @@ private final class OnDeviceSpeechSession: SpeechCaptureSession {
     private var hasTap = false
     private var audioSessionActive = false
 
-    init(onUpdate: @escaping SpeechRecorder.ResultHandler) throws {
+    init(onUpdate: @escaping SpeechRecorder.ResultHandler, addsPunctuation: Bool = false) throws {
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")), recognizer.isAvailable,
               recognizer.supportsOnDeviceRecognition else { throw VoiceSetupError.unavailable }
         self.recognizer = recognizer
         self.onUpdate = onUpdate
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
+        request.addsPunctuation = addsPunctuation
     }
 
     func start() throws {

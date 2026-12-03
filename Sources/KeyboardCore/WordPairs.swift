@@ -41,7 +41,7 @@ public final class WordPairModel: Sendable {
 
     private static func u32(_ data: Data, _ offset: Int) -> UInt32 {
         guard offset >= 0, offset + 4 <= data.count else { return 0 }
-        return data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }.littleEndian
+        return data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }.littleEndian
     }
 
     private func u32(_ offset: Int) -> Int { Int(Self.u32(data, offset)) }
@@ -54,12 +54,12 @@ public final class WordPairModel: Sendable {
 
     private func word(_ id: Int) -> String? {
         guard id >= 0, id < wordCount, let range = wordRange(id) else { return nil }
-        return data.withUnsafeBytes { String(decoding: $0[range], as: UTF8.self) }
+        return data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in String(decoding: bytes[range], as: UTF8.self) }
     }
 
     private func compare(_ id: Int, _ key: [UInt8], prefixOnly: Bool = false) -> Int {
         guard let range = wordRange(id) else { return 1 }
-        return data.withUnsafeBytes { buffer in
+        return data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) -> Int in
             let word = buffer[range]
             var index = 0
             for byte in word {
@@ -106,8 +106,10 @@ public final class WordPairModel: Sendable {
 
     private func pair(_ index: Int) -> (word: Int, tenths: UInt8) {
         let offset = pairs + index * 3
-        return data.withUnsafeBytes {
-            (Int($0[offset]) | Int($0[offset + 1]) << 8, $0[offset + 2])
+        // Apple's Foundation also has an older typed-pointer overload, so the
+        // closure names the raw buffer it means.
+        return data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> (word: Int, tenths: UInt8) in
+            (Int(bytes[offset]) | Int(bytes[offset + 1]) << 8, bytes[offset + 2])
         }
     }
 
@@ -158,7 +160,7 @@ public final class WordPairModel: Sendable {
     func forEachSuccessor(of previous: String, _ body: (Slice<UnsafeRawBufferPointer>, Double) -> Void) {
         guard let first = id(previous) else { return }
         let range = pairRange(first)
-        data.withUnsafeBytes { buffer in
+        data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
             for index in range {
                 let offset = pairs + index * 3
                 let word = Int(buffer[offset]) | Int(buffer[offset + 1]) << 8

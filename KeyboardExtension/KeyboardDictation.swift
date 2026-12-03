@@ -36,6 +36,8 @@ final class KeyboardDictation: NSObject, WKNavigationDelegate, WKUIDelegate, WKS
 
     /// Longest single recording. The session then finishes by itself.
     static let maximumDuration: Duration = .seconds(60)
+    /// How long the microphone may take to start before the session gives up.
+    static let startupAllowance: Duration = .seconds(6)
 
     var onStarted: (() -> Void)?
     /// The finished text, once. Empty when nothing was heard.
@@ -82,14 +84,19 @@ final class KeyboardDictation: NSObject, WKNavigationDelegate, WKUIDelegate, WKS
             view.accessibilityElementsHidden = true
             webView = view
             isLoaded = false
-            view.loadHTMLString(Self.page, baseURL: URL(string: "https://keyboard.tabforge.invalid/"))
+            view.loadHTMLString(Self.page, baseURL: Self.pageURL)
         }
         if let webView, webView.superview !== host { host.addSubview(webView) }
         if isLoaded { webView?.evaluateJavaScript("tfStart()") }
         let current = generation
         timeout = Task { [weak self] in
-            try? await Task.sleep(for: Self.maximumDuration)
+            // The page must reach the microphone promptly. If it never
+            // answers, say so, and the keyboard offers the app instead.
+            try? await Task.sleep(for: Self.startupAllowance)
             guard !Task.isCancelled, let self, self.generation == current else { return }
+            if self.request == nil { self.fail(.microphone); return }
+            try? await Task.sleep(for: Self.maximumDuration)
+            guard !Task.isCancelled, self.generation == current else { return }
             self.finish()
         }
     }
@@ -182,11 +189,19 @@ final class KeyboardDictation: NSObject, WKNavigationDelegate, WKUIDelegate, WKS
         guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
               let target = buffer.floatChannelData?[0] else { return }
         buffer.frameLength = AVAudioFrameCount(count)
-        data.withUnsafeBytes { raw in
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
             let samples = raw.bindMemory(to: Int16.self)
             for index in 0..<count { target[index] = Float(Int16(littleEndian: samples[index])) / 32_768 }
         }
         request.append(buffer)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        // The page is a string built into the keyboard. Nothing else may load,
+        // and the page's own policy refuses every network request.
+        let url = navigationAction.request.url
+        decisionHandler(url == Self.pageURL || url?.scheme == "about" ? .allow : .cancel)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -217,8 +232,14 @@ final class KeyboardDictation: NSObject, WKNavigationDelegate, WKUIDelegate, WKS
         }
     }
 
+    /// A name that can never resolve. It gives the page the secure origin
+    /// WebKit requires before it offers the microphone.
+    private static let pageURL = URL(string: "https://keyboard.tabforge.invalid/")!
+
     private static let page = """
-    <!doctype html><meta charset="utf-8"><script>
+    <!doctype html><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; media-src mediastream:">
+    <script>
     let ctx = null, stream = null, source = null, node = null, running = false;
     const post = (m) => webkit.messageHandlers.tabforge.postMessage(m);
     async function tfStart() {

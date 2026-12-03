@@ -135,6 +135,16 @@ struct WordsFileTests {
         #expect(WordsFile.apply([WordReplacement(heard: "go", write: "go go")], to: "go") == "go go")
         #expect(WordsFile.readPlainText("GitHub\n\n  tmux  \ngithub\n!!!\n") == ["GitHub", "tmux"])
     }
+
+    @Test func aTypedReplacementIsCleanedAndCheckedLikeAFileEntry() {
+        #expect(WordsFile.replacement(heard: "  tab   forge ", write: "TabForge") == WordReplacement(heard: "tab forge", write: "TabForge"))
+        #expect(WordsFile.replacement(heard: "um", write: "") == WordReplacement(heard: "um", write: ""))
+        #expect(WordsFile.replacement(heard: "...", write: "x") == nil)
+        #expect(WordsFile.replacement(heard: "one two three four five six seven eight nine", write: "x") == nil)
+        #expect(WordsFile.replacement(heard: "a\u{200B}b", write: "x") == nil)
+        #expect(WordsFile.contents(plainText: "GitHub\ntmux\n").vocabulary.map(\.term) == ["GitHub", "tmux"])
+        #expect(WordsFile.SkipReason.tooLong.message == "Too long")
+    }
 }
 
 private extension Result {

@@ -38,6 +38,21 @@ public enum WordsFile {
     public enum SkipReason: String, Sendable {
         case badPart, badEntry, badField, unknownField, hiddenCharacters, noLetters, tooLong, tooManyWords
         case duplicate, sameAsTerm, overLimit
+
+        /// Why an entry was left out, in plain words.
+        public var message: String {
+            switch self {
+            case .badPart, .badEntry, .badField: "Not in the expected form"
+            case .unknownField: "A field TabForge does not know"
+            case .hiddenCharacters: "Contains hidden characters"
+            case .noLetters: "Has no letters or digits"
+            case .tooLong: "Too long"
+            case .tooManyWords: "Too many words"
+            case .duplicate: "Listed more than once"
+            case .sameAsTerm: "The same as its word"
+            case .overLimit: "More entries than the format allows"
+            }
+        }
     }
 
     public struct Skipped: Equatable, Sendable {
@@ -251,6 +266,22 @@ public enum WordsFile {
             if !hasHidden(term), hasLetterOrDigit(term) { vocabulary.add(term) }
         }
         return vocabulary.terms
+    }
+
+    /// A plain list as file contents, so both kinds of file share one review.
+    public static func contents(plainText text: String) -> Contents {
+        Contents(vocabulary: readPlainText(text).map { Term(term: $0) })
+    }
+
+    /// A replacement typed by hand, cleaned and checked the way a file's
+    /// entries are. Nil when it could not be written to a words file. The
+    /// text to write may be empty, which removes the heard words.
+    public static func replacement(heard: String, write: String) -> WordReplacement? {
+        let heard = clean(heard), write = clean(write, keepSpaces: true)
+        guard !hasHidden(heard), !hasHidden(write, allowLineAndTab: true), hasLetterOrDigit(heard),
+              heard.unicodeScalars.count <= maximumHeardLength, write.unicodeScalars.count <= maximumWriteLength,
+              wordCount(heard) <= maximumWords else { return nil }
+        return WordReplacement(heard: heard, write: write)
     }
 
     // MARK: Writing

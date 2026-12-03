@@ -265,8 +265,9 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertTrue(settings.isHittable)
         XCTAssertEqual(surface.frame.height, height, accuracy: 1)
         settings.tap()
-        XCTAssertTrue(app.buttons["Keyboard height"].waitForExistence(timeout: 5))
-        app.buttons["Keyboard height"].tap()
+        // 2.0 puts Keyboard style first, so in a short landscape window this
+        // menu scrolls before Keyboard height comes into view.
+        tapMenuOption("Keyboard height", app: app)
         XCTAssertTrue(app.buttons["Automatic"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Compact"].exists)
         app.buttons["Compact"].tap()

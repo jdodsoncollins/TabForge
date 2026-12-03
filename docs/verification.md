@@ -14,7 +14,7 @@ Checked on simulators only, with Xcode 27.2 on iOS 27.2, at commit `20a5386`:
 - UI tests on iPad mini: 19 passed, 3 skipped, 3 failed. The three failures also occur on `main` (`00be7b8`) on the same simulator; see the known issue below.
 - By eye: the Code style with the bar off, Everyday in phone portrait, Everyday on iPad in both orientations, and the Typing, Your words, Pull-down shortcuts, Labs, Full Access, What TabForge can see and Device checks screens.
 
-At the later commit `debeeec`, which corrects copy and adds an Open Settings button to Dictate, the targets build and the iPhone run of the 141 hosted unit tests and the seven feature UI tests passed. A signed 2.0.0 (23) archive from that commit passed all 28 release-audit checks.
+At the later commit `debeeec`, which corrects copy and adds an Open Settings button to Dictate, the targets build and the iPhone run of the 141 hosted unit tests and the seven feature UI tests passed. A signed 2.0.0 (23) archive from that commit passed all 28 release-audit checks and was uploaded to TestFlight on December 3, 2026 for internal testers. Apple processed it as VALID, and the testing notes read back exactly.
 
 The GitHub check runs `swift test` only. Its hosted image does not have the Xcode version this project needs, so it does not compile the app or the keyboard.
 

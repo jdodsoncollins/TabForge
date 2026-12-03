@@ -14,6 +14,8 @@ Checked on simulators only, with Xcode 27.2 on iOS 27.2, at commit `20a5386`:
 - UI tests on iPad mini: 19 passed, 3 skipped, 3 failed. The three failures also occur on `main` (`00be7b8`) on the same simulator; see the known issue below.
 - By eye: the Code style with the bar off, Everyday in phone portrait, Everyday on iPad in both orientations, and the Typing, Your words, Pull-down shortcuts, Labs, Full Access, What TabForge can see and Device checks screens.
 
+At the later commit `debeeec`, which corrects copy and adds an Open Settings button to Dictate, the targets build and the iPhone run of the 141 hosted unit tests and the seven feature UI tests passed. A signed 2.0.0 (23) archive from that commit passed all 28 release-audit checks.
+
 The GitHub check runs `swift test` only. Its hosted image does not have the Xcode version this project needs, so it does not compile the app or the keyboard.
 
 Known issue, not new in 2.0.0: on the iPad mini simulator the companion app's Playground keyboard can spin at full CPU after a layout change (the 123 layer, the extra editing row, or Add snippet). A sample shows a loop between the keyboard's safe-area change, its height callback and the Playground's input-view frame. Earlier releases were checked on an iPad Pro 11-inch simulator. Whether the installed keyboard in other apps is affected has not been checked.

@@ -3,10 +3,10 @@ import XCTest
 /// The screens the keyboard opens by link, and the settings added in 2.0.
 /// Links are passed at launch the way the keyboard would open them. UI tests
 /// use temporary files, so nothing here touches an installed keyboard.
+@MainActor
 final class KeyboardFeaturesUITests: XCTestCase {
-    override func setUp() { continueAfterFailure = false }
-
     private func launch(link: String? = nil) -> XCUIApplication {
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting"] + (link.map { ["--link", $0] } ?? [])
         app.launch()

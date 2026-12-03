@@ -2,6 +2,38 @@
 
 This is a public summary of local checks, not an independent security audit. Source changes do not update an installed App Store or TestFlight binary. Raw device inventories, signing/upload records, captures, and result bundles stay in ignored artifacts; published tests use synthetic text.
 
+## Version 2.0.0 candidate, December 3, 2026
+
+Version 2.0.0 adds the Everyday style, the suggestion bar, word pairs, the personal word list, pull-down shortcuts, the space-bar trackpad, the Dictate handoff to the companion app, the optional Full Access request with one switch per feature, and on-device diagnostics. See [DESIGN.md](../DESIGN.md) and [PRIVACY.md](../PRIVACY.md).
+
+Checked on simulators only, with Xcode 27.2 on iOS 27.2, at commit `20a5386`:
+
+- `swift test`: 186 tests in 28 suites passed, on Linux and on macOS (the GitHub "Core tests" check).
+- Hosted unit tests: 141 passed (21 XCTest, 120 Swift Testing) on iPhone 17e and on iPad mini (A17 Pro).
+- UI tests on iPhone 17e: 20 passed, 4 skipped by design (two opt-in App Store capture tests, the Duo tabletop test and the wide-layout test), 0 failed. The seven 2.0 feature tests, including one added after that run for a device report that arrives while the app is open, passed 7 of 7.
+- UI tests on iPad mini: 19 passed, 3 skipped, 3 failed. The three failures also occur on `main` (`00be7b8`) on the same simulator; see the known issue below.
+- By eye: the Code style with the bar off, Everyday in phone portrait, Everyday on iPad in both orientations, and the Typing, Your words, Pull-down shortcuts, Labs, Full Access, What TabForge can see and Device checks screens.
+
+The GitHub check runs `swift test` only. Its hosted image does not have the Xcode version this project needs, so it does not compile the app or the keyboard.
+
+Known issue, not new in 2.0.0: on the iPad mini simulator the companion app's Playground keyboard can spin at full CPU after a layout change (the 123 layer, the extra editing row, or Add snippet). A sample shows a loop between the keyboard's safe-area change, its height callback and the Playground's input-view frame. Earlier releases were checked on an iPad Pro 11-inch simulator. Whether the installed keyboard in other apps is affected has not been checked.
+
+Known limits of 2.0.0 as built:
+
+- On a short keyboard, such as a phone held sideways, the suggestion bar is hidden in both styles and settings are on the Fn layer. The gear menu is long there.
+- A swipe "turn" cue was measured on the synthetic swipe suite and not adopted: top-1 stayed at 2,440 of 2,624 and top-3 fell from 2,602 to 2,598. Pause cues were not built, because a result must not depend on drawing speed.
+- The companion app still recognizes speech with `SFSpeechRecognizer`, on the device. A move to SpeechAnalyzer and any downloadable speech model were deliberately left out.
+
+Not yet proven on a physical device, and therefore not claimed:
+
+- That the keyboard reads the companion app's shared settings with Full Access off.
+- That key clicks sound with Full Access off.
+- That the keyboard can open the companion app (the Dictate key and "Send this report to the TabForge app"). This relies on behavior Apple does not document; see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for its origin. If it fails, the key says so and nothing else changes.
+- The memory limit iOS gives the extension, which the memory gates assume. Device checks in the app reports the real figure.
+- Dictation inside the keyboard (Labs, Full Access). It has not run on any device.
+
+The website privacy policy does not yet describe 2.0.0. It must before 2.0.0 is submitted to the App Store; [PRIVACY.md](../PRIVACY.md) is the accurate description until then.
+
 ## Version 1.0.1 submission, October 21, 2026
 
 Version 1.0 (12) is live. Version 1.0.1 (15) changes the companion Tip Jar to use SwiftUI's scene-aware purchase action. It passed 22 focused checks and all 24 signed archive/export checks. The distribution signature and disabled debugging are verified, with no Full Access, signed App Group entitlement, test configuration or private files. Apple processed build 15 as VALID; access for the existing internal TestFlight group is verified, its testing notes match the saved copy, and strict TestFlight validation has zero errors, warnings, informational results or blockers. Version 1.0.1 and all five tips were submitted on October 21, 2026 with zero submission blockers. The version and parent review are WAITING_FOR_REVIEW, and release type is AFTER_APPROVAL. Earlier builds 13 and 14 remain historical evidence.

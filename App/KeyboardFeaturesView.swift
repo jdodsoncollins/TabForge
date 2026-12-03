@@ -29,7 +29,7 @@ struct TypingOptionsView: View {
                 Toggle("Use the previous word", isOn: $preferences.settings.contextPrediction)
                 Toggle("Calculator results", isOn: $preferences.settings.calculator)
             } header: { Text("Suggestion bar") } footer: {
-                Text("The bar offers words, the result of arithmetic you type (in decimal, hex and binary), snippet stops, and a way to take back a correction. Everything is worked out on this device from bundled word lists. The Everyday style always shows the bar.")
+                Text("The bar offers words, the result of arithmetic you type (in decimal, hex and binary), snippet stops, and a way to take back a correction. Everything is worked out on this device from bundled word lists. The Everyday style shows the bar whenever the keyboard has room. On a short keyboard, such as a phone held sideways, the bar is hidden and settings are on the Fn layer.")
             }
             Section {
                 Toggle("Autocorrect prose (English)", isOn: $preferences.settings.autocorrectProse)

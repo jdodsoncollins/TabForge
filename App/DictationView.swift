@@ -107,8 +107,14 @@ struct DictationView: View {
                 Label("Listening", systemImage: "waveform").foregroundStyle(.secondary)
             }
             if let error = recorder.error { Text(error).font(.footnote).foregroundStyle(.red) }
+            if recorder.needsPermission {
+                Button("Open Settings", systemImage: "gear") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .accessibilityIdentifier("dictation.openSettings")
+            }
         } footer: {
-            Text("Say what you want typed, then stop. Your replacements from “Your words” are applied.")
+            Text("Say what you want typed, then stop. Your replacements from “Your words” are applied. The first time, iOS asks for the microphone and Speech Recognition. Its message says speech can be sent to Apple; TabForge requires recognition on this device and does not record if that is unavailable.")
         }
     }
 

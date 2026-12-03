@@ -26,6 +26,8 @@ final class SpeechRecorder {
     private(set) var isPreparing = false
     private(set) var isFinalizing = false
     var error: String?
+    /// True when the last start stopped because a permission is off.
+    private(set) var needsPermission = false
     @ObservationIgnored private let authorizeSpeech: () async -> Bool
     @ObservationIgnored private let authorizeMicrophone: () async -> Bool
     @ObservationIgnored private let makeSession: SessionFactory
@@ -52,16 +54,16 @@ final class SpeechRecorder {
 
     func start() async {
         guard !isPreparing, !isRecording, !isFinalizing else { return }
-        isPreparing = true; error = nil
+        isPreparing = true; error = nil; needsPermission = false
         generation += 1
         let activeGeneration = generation
         defer { if generation == activeGeneration { isPreparing = false } }
         let speechAllowed = await authorizeSpeech()
         guard generation == activeGeneration, !Task.isCancelled else { return }
-        guard speechAllowed else { error = "Enable Speech Recognition for TabForge in Settings to use voice input."; return }
+        guard speechAllowed else { needsPermission = true; error = "Enable Speech Recognition for TabForge in Settings to use voice input."; return }
         let micAllowed = await authorizeMicrophone()
         guard generation == activeGeneration, !Task.isCancelled else { return }
-        guard micAllowed else { error = "Enable microphone access for TabForge in Settings to record speech."; return }
+        guard micAllowed else { needsPermission = true; error = "Enable microphone access for TabForge in Settings to record speech."; return }
         do {
             session = try makeSession { [weak self] update in
                 guard let self, self.generation == activeGeneration else { return }

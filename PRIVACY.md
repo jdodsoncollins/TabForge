@@ -10,7 +10,7 @@ The Tip Jar section below describes version 1.0.1 (15), which App Store Connect 
 
 Sharing keyboard settings from the companion app through a read-only App Group, described below, is new in version 1.2.0. The November 10, 2026 website policy and its [release copy](release-prep/copy/privacy-policy-en-US.md) describe it, with a version note for 1.1.1 and earlier. The shared file stays on the device, so the Data Not Collected label still applies.
 
-Version 2.0.0 adds an optional Full Access request, a suggestion bar that uses bundled word pairs, a personal word list, a Dictate key that hands off to the companion app, a Paste key, optional dictation inside the keyboard, and on-device diagnostics. All are described below. Nothing in 2.0.0 sends typing, speech, or any other data off the device, and the keyboard still makes no network requests, so the Data Not Collected label still applies. The website policy must describe these changes before 2.0.0 is offered on the App Store; until it does, this document is the accurate description of the 2.0.0 code.
+Version 2.0.0 adds an optional Full Access request, a suggestion bar that uses bundled word pairs, a personal word list, a Dictate key that hands off to the companion app, a Paste key, optional dictation inside the keyboard, and on-device diagnostics. All are described below. Nothing in 2.0.0 sends typing, speech, or any other data off the device, and the keyboard still makes no network requests, so the Data Not Collected label still applies. The December 3, 2026 [website policy](https://www.jeremycollins.net/tabforge/privacy) and its [release copy](release-prep/copy/privacy-policy-en-US.md) describe them, with version notes for 1.2.0 and earlier.
 
 ## What stays in memory
 

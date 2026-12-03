@@ -34,7 +34,7 @@ Not yet proven on a physical device, and therefore not claimed:
 - The memory limit iOS gives the extension, which the memory gates assume. Device checks in the app reports the real figure.
 - Dictation inside the keyboard (Labs, Full Access). It has not run on any device.
 
-The website privacy policy does not yet describe 2.0.0. It must before 2.0.0 is submitted to the App Store; [PRIVACY.md](../PRIVACY.md) is the accurate description until then.
+The December 3, 2026 website privacy policy describes 2.0.0, with version notes for 1.2.0 and earlier, matching [PRIVACY.md](../PRIVACY.md).
 
 ## Version 1.0.1 submission, October 21, 2026
 

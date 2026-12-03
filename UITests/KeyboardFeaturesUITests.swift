@@ -23,6 +23,11 @@ final class KeyboardFeaturesUITests: XCTestCase {
         XCTAssertTrue(element.exists, file: file, line: line)
     }
 
+    /// The Settings tab. iPad shows the tabs at the top rather than in a tab bar.
+    private func settingsTab(in app: XCUIApplication) -> XCUIElement {
+        app.buttons["Settings"].firstMatch
+    }
+
     func testFullAccessLinkExplainsEveryFeatureAndLeadsToWhatTabForgeCanSee() {
         let app = launch(link: "tabforge://full-access")
         XCTAssertTrue(app.navigationBars["Full Access"].waitForExistence(timeout: 10))
@@ -66,7 +71,7 @@ final class KeyboardFeaturesUITests: XCTestCase {
     func testAChecksLinkWhileTheAppIsOpenShowsTheReport() throws {
         // The keyboard usually opens this link while the app is already running.
         let app = launch()
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(settingsTab(in: app).waitForExistence(timeout: 10))
         let link = try XCTUnwrap(URL(string: "tabforge://checks?v=1&fa=0&shared=readable&ram=7680&clicks=1&build=2.0.0%20(23)&os=27.1&limit=77&used=31&free=46"))
         app.open(link)
         XCTAssertTrue(app.navigationBars["Device checks"].waitForExistence(timeout: 10))
@@ -76,7 +81,7 @@ final class KeyboardFeaturesUITests: XCTestCase {
 
     func testAMalformedLinkOpensNothing() {
         let app = launch(link: "tabforge://dictate?request=not-a-number")
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(settingsTab(in: app).waitForExistence(timeout: 10))
         XCTAssertFalse(app.navigationBars["Dictate"].exists)
     }
 

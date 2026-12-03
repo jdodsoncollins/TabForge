@@ -210,6 +210,44 @@ struct VocabularyAutocorrectionTests {
         #expect(capital.text == "I am ")
     }
 
+    @Test func theBarCanTakeBackACorrectionAndKeepTheWord() {
+        let document = MemoryDocument(text: "say helo")
+        let editor = engine(document)
+        #expect(editor.revertibleCorrection == nil)
+        editor.type(" ")
+        #expect(document.text == "say hello ")
+        #expect(editor.revertibleCorrection?.original == "helo")
+        #expect(editor.revertibleCorrection?.corrected == "hello")
+        let reverted = editor.revertCorrection()
+        #expect(reverted)
+        // The word comes back with its space, and is not corrected again.
+        #expect(document.text == "say helo ")
+        #expect(editor.revertibleCorrection == nil)
+        let untouched = editor.revertCorrection()
+        #expect(!untouched)
+        #expect(document.text == "say helo ")
+    }
+
+    @Test func theWordBeforeTheCursorMustStandAlone() {
+        func word(_ text: String, cursor: Int? = nil) -> String? {
+            EditingEngine(document: MemoryDocument(text: text, cursor: cursor)).wordBeforeCursor
+        }
+        #expect(word("open kubectl") == "kubectl")
+        #expect(word("kubectl") == "kubectl")
+        #expect(word("(tmux") == "tmux")
+        #expect(word("open k") == nil)
+        #expect(word("open ") == nil)
+        #expect(word("user_name") == nil)
+        #expect(word("path/file") == nil)
+        #expect(word("3rd") == nil)
+        // Inside a longer word, nothing is offered.
+        #expect(word("kubectl", cursor: 4) == nil)
+        let hidden = MemoryDocument(text: "open kubectl")
+        hidden.exposesContext = false
+        #expect(EditingEngine(document: hidden).wordBeforeCursor == nil)
+        #expect(MemoryDocument().fieldKind == .text)
+    }
+
     @Test func splitCorrectionsMustKeepTheLetters() {
         #expect(AutocorrectionPolicy.correction("of the", for: "ofthe") == "of the")
         #expect(AutocorrectionPolicy.correction("of the", for: "ofthw") == "of the")

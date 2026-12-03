@@ -99,6 +99,18 @@ enum MemoryProbe {
     /// companion app's playground has an app's much larger allowance.
     private static let isExtension = Bundle.main.bundleURL.pathExtension == "appex"
 
+    /// The figures used to decide which optional features fit.
+    static func reading() -> MemoryReading {
+        MemoryReading(available: available(), footprint: isExtension ? footprint() : nil,
+                      physicalMemory: ProcessInfo.processInfo.physicalMemory)
+    }
+
+    /// The same figures with this process's footprint always included, for
+    /// the diagnostics screen.
+    static func diagnosticReading() -> MemoryReading {
+        MemoryReading(available: available(), footprint: footprint(), physicalMemory: ProcessInfo.processInfo.physicalMemory)
+    }
+
     static func tier() -> LanguageFeatureTier {
         // Zero means the system gave no figure, which it documents for
         // processes that are not apps and for one already over its limit.
@@ -107,63 +119,124 @@ enum MemoryProbe {
     }
 }
 
-/// Loads the bundled word list off the main thread and builds the swipe index
-/// when memory allows. It holds no typed text and is dropped on dismissal.
+/// Loads the bundled word list off the main thread, and the word pairs,
+/// emoji names and swipe index when memory allows. It holds no typed text and
+/// is dropped on dismissal.
 @MainActor
 final class LanguageResources {
     private(set) var lexicon: Lexicon?
+    /// Memory-mapped word pairs. Only the pages a lookup touches are resident.
+    private(set) var pairs: WordPairModel?
+    private(set) var emoji: EmojiIndex?
     private var decoder: SwipeDecoder?
     private var loading: Task<Void, Never>?
+    private var loadingEmoji: Task<Void, Never>?
+    /// The person's own words and starter terms, added to the word list.
+    private var extraWords: [String] = []
     /// Memory warnings lower this for the rest of the process's life: the first
     /// turns off swipe, the second leaves only the system spelling checker.
     private(set) var ceiling = LanguageFeatureTier.full
-    /// Called on the main actor when the word list loads or is dropped.
+    /// A memory warning also turns the word pairs and emoji names off until
+    /// the keyboard process restarts.
+    private(set) var optionalFeaturesAllowed = true
+    /// Called on the main actor when a resource loads or is dropped.
     var onChange: (() -> Void)?
+    /// Notes a fixed step for the diagnostics log. Never carries text.
+    var onStep: ((ProbeStep) -> Void)?
 
     var tier: LanguageFeatureTier { min(ceiling, MemoryProbe.tier()) }
 
+    private var wordListWords: [String] {
+        Array(Set(CodeLanguage.allCases.flatMap(\.keywords))) + extraWords
+    }
+
+    /// Replaces the extra words. A loaded list is rebuilt on the next `prepare()`.
+    func setExtraWords(_ words: [String]) {
+        guard words != extraWords else { return }
+        extraWords = words
+        guard lexicon != nil || loading != nil else { return }
+        loading?.cancel(); loading = nil
+        lexicon = nil; decoder = nil
+        onChange?()
+    }
+
     /// Starts loading in the background if memory allows. Safe to call often.
-    func prepare() {
-        guard lexicon == nil, loading == nil, tier >= .standard else { return }
-        let keywords = Array(Set(CodeLanguage.allCases.flatMap(\.keywords)))
+    func prepare(pairs wantsPairs: Bool = false, emoji wantsEmoji: Bool = false) {
+        let reading = MemoryProbe.reading()
+        if wantsPairs, pairs == nil, optionalFeaturesAllowed {
+            if MemoryBudget.allows(.wordPairs, reading: reading), tier >= .standard, let loaded = WordPairModel.bundled() {
+                pairs = loaded
+                onStep?(.wordPairsLoaded); onChange?()
+            } else {
+                onStep?(.wordPairsSkipped)
+            }
+        } else if !wantsPairs, pairs != nil {
+            pairs = nil; onChange?()
+        }
+        if wantsEmoji, emoji == nil, loadingEmoji == nil, optionalFeaturesAllowed {
+            if MemoryBudget.allows(.emoji, reading: reading), tier >= .standard {
+                loadingEmoji = Task { [weak self] in
+                    let loaded = await Task.detached(priority: .utility) { EmojiIndex.bundled() }.value
+                    guard let self, !Task.isCancelled else { return }
+                    self.loadingEmoji = nil
+                    guard self.optionalFeaturesAllowed, self.tier >= .standard else { return }
+                    self.emoji = loaded
+                    self.onStep?(loaded == nil ? .emojiSkipped : .emojiLoaded); self.onChange?()
+                }
+            } else {
+                onStep?(.emojiSkipped)
+            }
+        } else if !wantsEmoji, emoji != nil || loadingEmoji != nil {
+            loadingEmoji?.cancel(); loadingEmoji = nil
+            emoji = nil; onChange?()
+        }
+        guard lexicon == nil, loading == nil else { return }
+        guard tier >= .standard else { onStep?(.wordListSkipped); return }
+        let words = wordListWords
         loading = Task { [weak self] in
-            let loaded = await Task.detached(priority: .utility) { Lexicon.bundled(extraWords: keywords) }.value
+            let loaded = await Task.detached(priority: .utility) { Lexicon.bundled(extraWords: words) }.value
             guard let self, !Task.isCancelled else { return }
             self.loading = nil
-            guard self.tier >= .standard else { return }
+            guard self.tier >= .standard else { self.onStep?(.wordListSkipped); return }
             self.lexicon = loaded
-            self.onChange?()
+            self.onStep?(.wordListLoaded); self.onChange?()
         }
     }
 
     /// The swipe decoder, built from the shared word list on first use. Nil
     /// while memory is short.
     func swipeDecoder() -> SwipeDecoder? {
-        guard tier == .full else { decoder = nil; return nil }
+        guard tier == .full else {
+            if decoder != nil { onStep?(.swipeSkipped) }
+            decoder = nil; return nil
+        }
         if let decoder { return decoder }
         if lexicon == nil {
             // A swipe before the background load finishes waits for the list once.
             loading?.cancel(); loading = nil
-            lexicon = Lexicon.bundled(extraWords: Array(Set(CodeLanguage.allCases.flatMap(\.keywords))))
+            lexicon = Lexicon.bundled(extraWords: wordListWords)
             onChange?()
         }
         decoder = lexicon.map { SwipeDecoder(lexicon: $0) }
+        if decoder != nil { onStep?(.swipeLoaded) }
         return decoder
     }
 
     /// Drops only the swipe index, when swipe is turned off.
     func dropSwipeIndex() { decoder = nil }
 
-    /// Drops the word list and swipe index; the next use reloads them.
+    /// Drops everything loaded; the next use reloads what fits.
     func release() {
         loading?.cancel(); loading = nil
-        let hadLexicon = lexicon != nil
-        lexicon = nil; decoder = nil
-        if hadLexicon { onChange?() }
+        loadingEmoji?.cancel(); loadingEmoji = nil
+        let hadAny = lexicon != nil || pairs != nil || emoji != nil
+        lexicon = nil; decoder = nil; pairs = nil; emoji = nil
+        if hadAny { onChange?() }
     }
 
     func memoryWarning() {
         ceiling = ceiling == .full ? .standard : .minimal
+        optionalFeaturesAllowed = false
         release()
     }
 }

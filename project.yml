@@ -16,8 +16,8 @@ settings:
     SWIFT_VERSION: '6.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: '1.1.0'
-    CURRENT_PROJECT_VERSION: '18'
+    MARKETING_VERSION: '2.0.0'
+    CURRENT_PROJECT_VERSION: '23'
     SUPPORTS_MACCATALYST: NO
     SWIFT_STRICT_CONCURRENCY: complete
 targets:
@@ -57,8 +57,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes: [tabforge]
-        NSMicrophoneUsageDescription: Record speech when you start voice-to-code in the playground.
-        NSSpeechRecognitionUsageDescription: Turn your speech into code in the playground using on-device recognition.
+        NSMicrophoneUsageDescription: Record speech when you start dictation or voice-to-code in TabForge.
+        NSSpeechRecognitionUsageDescription: Turn your speech into text or code using on-device recognition.
         TabForgeAppGroup: $(TABFORGE_APP_GROUP)
     # The app writes keyboard settings to this group; the keyboard only reads them.
     entitlements:
@@ -92,12 +92,19 @@ targets:
             IsASCIICapable: true
             PrefersRightToLeft: false
             PrimaryLanguage: en-US
+            # Full Access is optional: the keyboard works without it, and
+            # each feature that uses it has its own switch, off by default.
+            # KeyboardCapabilities.requestsFullAccess must match this.
+            RequestsOpenAccess: true
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
-          # No RequestsOpenAccess: TabForge does not request Full Access.
-          # KeyboardCapabilities.requestsFullAccess must match this.
         TabForgeAppGroup: $(TABFORGE_APP_GROUP)
-    # Read-only without Full Access, which is all the keyboard needs.
+        # Only the optional Labs feature that dictates inside the keyboard
+        # uses these, with Full Access and the person's own switch.
+        NSMicrophoneUsageDescription: Record speech when you turn on dictation inside the keyboard and press Dictate.
+        NSSpeechRecognitionUsageDescription: Turn your speech into text on this device when you dictate inside the keyboard.
+    # Read-only without Full Access. With Full Access and the person's own
+    # switch, the keyboard may also save the words added in it for the app.
     entitlements:
       path: Configuration/Keyboard.entitlements
       properties:

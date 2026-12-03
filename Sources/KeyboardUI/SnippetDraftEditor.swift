@@ -20,6 +20,7 @@ final class KeyboardDocumentRouter: TextDocument {
     var autocorrectionContextIdentifier: UUID? { target.autocorrectionContextIdentifier }
     var capitalizesSentences: Bool { local == nil && host.capitalizesSentences }
     var returnKeyLabel: String? { local == nil ? host.returnKeyLabel : nil }
+    var fieldKind: HostFieldKind { local == nil ? host.fieldKind : .text }
     var returnKeyRequiresText: Bool { local == nil && host.returnKeyRequiresText }
     func contextBeforeInput(maximumCharacters: Int) -> String? { target.contextBeforeInput(maximumCharacters: maximumCharacters) }
     func contextAfterInput(maximumCharacters: Int) -> String? { target.contextAfterInput(maximumCharacters: maximumCharacters) }

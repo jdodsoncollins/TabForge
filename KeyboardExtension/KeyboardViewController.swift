@@ -1,4 +1,5 @@
 import UIKit
+import KeyboardCore
 
 @MainActor
 final class KeyboardViewController: UIInputViewController {
@@ -6,6 +7,17 @@ final class KeyboardViewController: UIInputViewController {
     private var preferences: PreferencesStore!
     private var heightConstraint: NSLayoutConstraint?
     private var lexiconTask: Task<Void, Never>?
+    private var notedFullAccess: Bool?
+    /// Made only when the Labs in-keyboard dictation is first used.
+    private var dictation: KeyboardDictation?
+    /// The dictation request this keyboard is waiting on: a random number, the
+    /// time, and which document asked. Never any text.
+    private struct PendingDictation: Codable {
+        var request: DictationRequest
+        var document: UUID?
+    }
+    private static let dictationKey = "dictation.request.v1"
+    private static let consumedKey = "dictation.consumed.v1"
 
     override func loadView() {
         // A custom input view adopts UIInputViewAudioFeedback for key clicks.
@@ -18,7 +30,8 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidLoad()
         inputView?.allowsSelfSizing = true
         inputView?.autoresizingMask = [.flexibleWidth]
-        // Leave the system-provided dictation key enabled; recording is not permitted here.
+        // Leave the system-provided dictation key enabled. TabForge's own
+        // Dictate key hands off to the app, where recording is permitted.
         hasDictationKey = false
         primaryLanguage = "en-US"
         // Reads, and never writes, the settings the companion app shares.
@@ -49,6 +62,22 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.onNextKeyboard = { [weak self] in self?.advanceToNextInputMode() }
         keyboard.onDismiss = { [weak self] in self?.dismissKeyboard() }
         keyboard.onPrepareAutocorrection = { [weak self] in self?.prepareAutocorrection() }
+        keyboard.onOpenLink = { [weak self] link in self?.open(link) }
+        keyboard.onDictate = { [weak self] in self?.startDictation() }
+        keyboard.onDictationResolved = { [weak self] in self?.finishDictation() }
+        keyboard.onDictationControl = { [weak self] finish in
+            guard let self else { return }
+            if finish { self.dictation?.finish() } else { self.stopKeyboardDictation() }
+        }
+        keyboard.onWordsChanged = { [weak self] words in
+            guard let self, self.hasFullAccess else { return }
+            self.keyboard.note(self.preferences.publishSavedWords(words) ? .wordsSaved : .wordsSaveFailed)
+        }
+        keyboard.note(.loaded)
+        // The host app coming forward again is when dictated text arrives.
+        NotificationCenter.default.addObserver(forName: .NSExtensionHostDidBecomeActive, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.collectDictation() }
+        }
         keyboard.onSnippetEditingChanged = { [weak self] editing in
             guard let self else { return }
             if editing {
@@ -62,14 +91,26 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         preferences.refresh()
-        // TabForge does not request Full Access, so this stays false in
-        // shipping builds. Features that need it are also off until chosen.
+        // Full Access is optional. Granting it turns nothing on: each feature
+        // that uses it stays off until chosen in the gear menu.
         keyboard.hasFullAccess = hasFullAccess
+        keyboard.note(.appeared)
+        if notedFullAccess != hasFullAccess {
+            notedFullAccess = hasFullAccess
+            keyboard.note(hasFullAccess ? .fullAccessOn : .fullAccessOff)
+            switch preferences.sharedSettingsState {
+            case .readable: keyboard.note(.sharedSettingsRead)
+            case .noFile: keyboard.note(.sharedSettingsMissing)
+            case .unreadable: keyboard.note(.sharedSettingsUnreadable)
+            case .notConfigured: break
+            }
+        }
         keyboard.applySettings()
         // Reopening can attach to a different field without a settings change.
         keyboard.hostContextDidChange()
         keyboard.prepareLanguageResources()
         prepareAutocorrection()
+        collectDictation()
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -106,15 +147,110 @@ final class KeyboardViewController: UIInputViewController {
     }
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        stopKeyboardDictation()
+        keyboard?.note(.disappeared)
         keyboard?.releaseTransientResources()
         lexiconTask?.cancel(); lexiconTask = nil
     }
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
         // Also lowers the optional language features for the rest of this process.
+        keyboard?.note(.memoryWarning)
+        stopKeyboardDictation()
+        dictation = nil
         keyboard?.handleMemoryWarning()
         lexiconTask?.cancel(); lexiconTask = nil
     }
+    private func open(_ link: TabForgeLink) {
+        if ContainingAppOpener.open(link.url, from: self) {
+            keyboard.note(.openedApp)
+        } else {
+            keyboard.note(.openAppFailed)
+            keyboard.showStatus("Couldn’t open TabForge from here. Open the TabForge app yourself.", seconds: 5)
+        }
+    }
+
+    /// Opens the app to record. The keyboard keeps only a request number, the
+    /// time and which document asked, so the text can be placed on return.
+    private func startDictation() {
+        if keyboard.canDictateInKeyboard { startKeyboardDictation(); return }
+        openAppToDictate()
+    }
+
+    /// Labs: record in the keyboard. Any failure falls back to the app.
+    private func startKeyboardDictation() {
+        let recorder = dictation ?? KeyboardDictation()
+        dictation = recorder
+        let document = textDocumentProxy.documentIdentifier
+        recorder.onStarted = { [weak self] in self?.keyboard.dictationStatus = "Listening" }
+        recorder.onFinished = { [weak self] text in
+            guard let self else { return }
+            self.keyboard.dictationStatus = nil
+            guard !text.isEmpty else { self.keyboard.showStatus("Nothing was heard"); return }
+            // Text goes straight in only where the dictation began.
+            if document == self.textDocumentProxy.documentIdentifier {
+                self.keyboard.insertDictated(text)
+            } else {
+                self.keyboard.pendingDictation = text
+            }
+        }
+        recorder.onFailed = { [weak self] failure in
+            guard let self else { return }
+            self.keyboard.dictationStatus = nil
+            self.keyboard.note(.dictationSkipped)
+            self.keyboard.showStatus(failure.message + ". Opening TabForge to dictate instead.", seconds: 5)
+            self.openAppToDictate()
+        }
+        keyboard.dictationStatus = "Starting"
+        recorder.start(in: view)
+    }
+
+    private func stopKeyboardDictation() {
+        dictation?.cancel()
+        keyboard?.dictationStatus = nil
+    }
+
+    private func openAppToDictate() {
+        let pending = PendingDictation(request: DictationRequest(), document: textDocumentProxy.documentIdentifier)
+        if let data = try? JSONEncoder().encode(pending) { UserDefaults.standard.set(data, forKey: Self.dictationKey) }
+        open(.dictate(pending.request.id))
+    }
+
+    /// Reads the text the app left for this keyboard's request. It is placed
+    /// automatically only in the document that asked; anywhere else the bar
+    /// offers it, so text never lands in the wrong field.
+    private func collectDictation() {
+        guard keyboard != nil, keyboard.pendingDictation == nil,
+              let data = UserDefaults.standard.data(forKey: Self.dictationKey),
+              let pending = try? JSONDecoder().decode(PendingDictation.self, from: data) else { return }
+        guard pending.request.isCurrent() else {
+            UserDefaults.standard.removeObject(forKey: Self.dictationKey)
+            keyboard.note(.dictationExpired)
+            return
+        }
+        let consumed = UserDefaults.standard.string(forKey: Self.consumedKey).flatMap(UUID.init(uuidString:))
+        guard let result = DictationHandoffFile.appGroup()?.read(),
+              let text = result.text(for: pending.request, consumed: consumed) else { return }
+        if let document = pending.document, document == textDocumentProxy.documentIdentifier,
+           (textDocumentProxy.selectedText ?? "").isEmpty {
+            textDocumentProxy.insertText(text)
+            keyboard.note(.dictationInserted)
+            finishDictation()
+            keyboard.hostContextDidChange()
+        } else {
+            keyboard.pendingDictation = text
+        }
+    }
+
+    /// The text was placed or discarded: never offer it again.
+    private func finishDictation() {
+        if let data = UserDefaults.standard.data(forKey: Self.dictationKey),
+           let pending = try? JSONDecoder().decode(PendingDictation.self, from: data) {
+            UserDefaults.standard.set(pending.request.id.uuidString, forKey: Self.consumedKey)
+        }
+        UserDefaults.standard.removeObject(forKey: Self.dictationKey)
+    }
+
     private func prepareAutocorrection() {
         guard preferences.settings.autocorrectProse, lexiconTask == nil,
               keyboard.window != nil, !keyboard.isEditingSnippet else { return }

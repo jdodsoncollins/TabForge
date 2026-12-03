@@ -200,6 +200,36 @@ extension EditingEngine {
         return true
     }
 
+    /// The correction just made, while it can still be taken back.
+    public var revertibleCorrection: (original: String, corrected: String)? {
+        guard let record = autocorrectionState.undo, canAutocorrect,
+              matches(record, suffix: record.corrected + " ") else { return nil }
+        return (record.original, record.corrected)
+    }
+
+    /// Puts back the word as typed, followed by a space, and remembers that
+    /// the correction was declined. The suggestion bar's way to undo.
+    @discardableResult
+    public func revertCorrection() -> Bool {
+        guard undoAutocorrectionOnBackspace() else { return false }
+        // The declined spelling is kept: this space does not correct it again.
+        type(" ")
+        return true
+    }
+
+    /// The plain word directly before the cursor, when it stands alone: two
+    /// to 64 letters or digits, starting with a letter, not part of a longer
+    /// identifier. Used to offer adding it to the person's words.
+    public var wordBeforeCursor: String? {
+        guard document.selectedText == nil,
+              let before = document.contextBeforeInput(maximumCharacters: UserVocabulary.maximumTermLength + 2) else { return nil }
+        let word = String(before.reversed().prefix { $0.isLetter || $0.isNumber }.reversed())
+        guard (2...UserVocabulary.maximumTermLength).contains(word.count), word.first?.isLetter == true else { return nil }
+        if let boundary = before.dropLast(word.count).last, !boundary.isWhitespace, !"([{\"'".contains(boundary) { return nil }
+        if let next = document.contextAfterInput(maximumCharacters: 1)?.first, next.isLetter || next.isNumber || next == "_" { return nil }
+        return word
+    }
+
     /// Forgets which corrections were undone. Called when the keyboard
     /// releases its transient state.
     public func forgetDeclinedCorrections() { declinedCorrections.removeAll() }

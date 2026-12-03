@@ -36,6 +36,17 @@ struct SharedSettingsFile: Sendable {
         return try? JSONDecoder().decode(SettingsRecord.self, from: data)
     }
 
+    /// Whether the file can be read from this process, for diagnostics.
+    func state() -> SharedSettingsState {
+        guard FileManager.default.fileExists(atPath: url.path) else { return .noFile }
+        return read() == nil ? .unreadable : .readable
+    }
+
+    /// Another file beside the settings, in the same shared folder.
+    func sibling(_ name: String) -> URL {
+        url.deletingLastPathComponent().appending(path: name, directoryHint: .notDirectory)
+    }
+
     /// Replaces the file in one step, so a reader never sees half a record.
     func write(_ data: Data) -> Bool {
         guard data.count <= Self.maximumSize else { return false }
@@ -104,6 +115,18 @@ final class PreferencesStore {
         }
     }
 
+    /// The shared settings file, when this build has one.
+    var sharedFile: SharedSettingsFile? {
+        switch sharing {
+        case .off: nil
+        case .read(let file), .publish(let file): file
+        }
+    }
+
+    /// Whether the shared settings can be read here. This is one of the
+    /// questions only a physical device answers.
+    var sharedSettingsState: SharedSettingsState { sharedFile?.state() ?? .notConfigured }
+
     func refresh() {
         if let data = local?.data(forKey: key),
            let stored = try? JSONDecoder().decode(SettingsRecord.self, from: data),
@@ -130,6 +153,7 @@ final class PreferencesStore {
         adopt(record)
         persist()
         eraseTouchAdaptation()
+        saveLocalWords([])
     }
 
     private func adopt(_ newRecord: SettingsRecord) {
@@ -170,4 +194,51 @@ final class PreferencesStore {
     }
 
     func eraseTouchAdaptation() { local?.removeObject(forKey: Self.touchKey) }
+
+    /// Copies the words added in the keyboard to a file beside the shared
+    /// settings, for the app to merge into its list. This is the keyboard's
+    /// only write to the shared folder. iOS allows it only with Full Access,
+    /// and the caller makes it only after the person turned the feature on.
+    @discardableResult
+    func publishSavedWords(_ words: [String]) -> Bool {
+        guard case .read(let file) = sharing, let data = SavedWords(words: words).encoded() else { return false }
+        do {
+            try data.write(to: file.sibling(SavedWords.fileName), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// In the app: adds the words the keyboard saved to the app's list, then
+    /// removes the keyboard's file. Returns how many were new.
+    @discardableResult
+    func mergeSavedWords() -> Int {
+        guard case .publish(let file) = sharing else { return 0 }
+        let url = file.sibling(SavedWords.fileName)
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return 0 }
+        let data = try? handle.read(upToCount: (256 << 10) + 1)
+        try? handle.close()
+        try? FileManager.default.removeItem(at: url)
+        guard let data, let saved = SavedWords.decode(data) else { return 0 }
+        var vocabulary = UserVocabulary(settings.vocabulary)
+        let added = saved.words.filter { vocabulary.add($0) }.count
+        if added > 0 { settings.vocabulary = vocabulary.terms }
+        return added
+    }
+
+    // Words added from the keyboard's suggestion bar. They stay in the
+    // keyboard's own storage, apart from the settings record, so a change to
+    // the app's list never erases them. They hold only words the person chose
+    // to add, never other typed text.
+    private static let wordsKey = "vocabulary.local.v1"
+
+    func loadLocalWords() -> [String] {
+        UserVocabulary(local?.stringArray(forKey: Self.wordsKey) ?? []).terms
+    }
+
+    func saveLocalWords(_ words: [String]) {
+        let cleaned = UserVocabulary(words).terms
+        if cleaned.isEmpty { local?.removeObject(forKey: Self.wordsKey) } else { local?.set(cleaned, forKey: Self.wordsKey) }
+    }
 }

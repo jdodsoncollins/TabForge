@@ -1,7 +1,15 @@
 import Foundation
 
+/// What the focused field asks a keyboard to make easy to type.
+public enum HostFieldKind: String, Sendable {
+    case text, number, url, email
+}
+
 @MainActor
 public protocol TextDocument: AnyObject {
+    /// The kind of field in focus. A keyboard uses it only to pick which keys
+    /// to show first; it never changes what may be typed.
+    var fieldKind: HostFieldKind { get }
     var before: String? { get }
     var after: String? { get }
     /// Nearby context, bounded in extended grapheme clusters. Native adapters
@@ -40,6 +48,7 @@ public protocol TextDocument: AnyObject {
 }
 
 public extension TextDocument {
+    var fieldKind: HostFieldKind { .text }
     var hasCompleteContext: Bool { false }
     var allowsAutocorrection: Bool { false }
     var autocorrectionContextIdentifier: UUID? { nil }

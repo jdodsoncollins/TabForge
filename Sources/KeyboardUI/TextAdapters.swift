@@ -21,6 +21,7 @@ final class TextViewDocument: TextDocument {
             keyboardType: view.keyboardType, secure: view.isSecureTextEntry)
     }
     var returnKeyLabel: String? { HostProseTraits.label(for: textView?.returnKeyType) }
+    var fieldKind: HostFieldKind { HostProseTraits.fieldKind(for: textView?.keyboardType) }
     var returnKeyRequiresText: Bool { textView?.enablesReturnKeyAutomatically == true }
     var before: String? {
         guard let view = textView else { return nil }
@@ -124,6 +125,7 @@ final class ProxyDocument: TextDocument {
             keyboardType: proxy.keyboardType, secure: proxy.isSecureTextEntry)
     }
     var returnKeyLabel: String? { HostProseTraits.label(for: controller?.textDocumentProxy.returnKeyType) }
+    var fieldKind: HostFieldKind { HostProseTraits.fieldKind(for: controller?.textDocumentProxy.keyboardType) }
     var returnKeyRequiresText: Bool { controller?.textDocumentProxy.enablesReturnKeyAutomatically == true }
     var before: String? { controller?.textDocumentProxy.documentContextBeforeInput }
     var after: String? { controller?.textDocumentProxy.documentContextAfterInput }
@@ -138,6 +140,16 @@ enum HostProseTraits {
     static func capitalizesSentences(autocapitalization: UITextAutocapitalizationType?, keyboardType: UIKeyboardType?, secure: Bool?) -> Bool {
         guard autocapitalization == .sentences, secure != true else { return false }
         return [.default, .asciiCapable, .twitter].contains(keyboardType ?? .default)
+    }
+
+    /// What the field asks for, from the keyboard type its app chose.
+    static func fieldKind(for keyboardType: UIKeyboardType?) -> HostFieldKind {
+        switch keyboardType {
+        case .numberPad, .decimalPad, .phonePad, .numbersAndPunctuation, .asciiCapableNumberPad: .number
+        case .URL: .url
+        case .emailAddress: .email
+        default: .text
+        }
     }
 
     static func label(for returnKey: UIReturnKeyType?) -> String? {

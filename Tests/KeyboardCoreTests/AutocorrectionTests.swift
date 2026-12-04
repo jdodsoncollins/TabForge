@@ -55,6 +55,42 @@ struct AutocorrectionTests {
         #expect(document.text == source + " ")
     }
 
+    /// Contractions, possessives and numbers are prose. Before, one of them
+    /// anywhere on the line turned correction off for the rest of it.
+    @Test(arguments: [("I'm going to teh", "I'm going to the "), ("Don't recieve", "Don't receive "),
+                      ("It\u{2019}s teh", "It\u{2019}s the "), ("Jeremy's teh", "Jeremy's the "),
+                      ("Meet at 5 teh", "Meet at 5 the ")])
+    func contractionsAndNumbersKeepTheLineCorrectable(_ example: (String, String)) {
+        let document = MemoryDocument(text: example.0)
+        document.allowsAutocorrection = true
+        engine(document).type(" ")
+        #expect(document.text == example.1)
+    }
+
+    /// Quotes and syntax around a word still opt the line out.
+    @Test(arguments: ["say 'hi' teh", "the dogs' teh", "f(x) teh", "x = 2 teh", "'s teh"])
+    func quotesAndSyntaxStillKeepTheLineLiteral(_ source: String) {
+        let document = MemoryDocument(text: source)
+        document.allowsAutocorrection = true
+        engine(document).type(" ")
+        #expect(document.text == source + " ")
+    }
+
+    /// "and", "with" and "this" are code keywords too. In the Everyday style
+    /// they are English, so a slip can be corrected to them; Code keeps them out.
+    @Test(arguments: [(KeyboardStyle.everyday, "We met adn talked", "We met and talked "), (.code, "We met adn talked", "We met adn talked ")])
+    func keywordCorrectionsFollowTheStyle(_ example: (KeyboardStyle, String, String)) {
+        let document = MemoryDocument(text: String(example.1.dropLast(" talked".count)))
+        document.allowsAutocorrection = true
+        let editor = engine(document)
+        editor.settings.style = example.0
+        editor.correctionProvider = { ["adn": "and"][$0] }
+        editor.type(" ")
+        document.insert("talked")
+        editor.type(" ")
+        #expect(document.text == example.2)
+    }
+
     @Test func selectionUnavailableContextAndAdjacentWordStayLiteral() {
         let selected = MemoryDocument(text: "teh", selection: NSRange(location: 0, length: 3))
         selected.allowsAutocorrection = true

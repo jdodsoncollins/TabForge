@@ -36,10 +36,31 @@ enum AutocorrectionPolicy {
         let line = before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? ""
         if let firstWord = line.split(whereSeparator: \.isWhitespace).first,
            codePrefixWords.contains(String(firstWord)) { return nil }
-        // Sentence punctuation is safe; syntax punctuation, digits, quotes,
-        // URLs, paths, interpolation, and underscore names opt the line out.
-        guard line.allSatisfy({ $0.isLetter || $0.isWhitespace || ".,!?;:-".contains($0) }) else { return nil }
+        guard isProseLine(line) else { return nil }
         return word
+    }
+
+    /// Whether a line reads as prose. Sentence punctuation, digits ("at 5")
+    /// and an apostrophe between two letters ("don't", "it’s") are prose.
+    /// Syntax punctuation, quotes, URLs, paths, interpolation and underscore
+    /// names opt the whole line out.
+    static func isProseLine(_ line: some StringProtocol) -> Bool {
+        var previous: Character?
+        var pendingApostrophe = false
+        for character in line {
+            if pendingApostrophe {
+                // The apostrophe counts only when a letter follows it.
+                guard character.isLetter else { return false }
+                pendingApostrophe = false
+            } else if character == "'" || character == "\u{2019}" {
+                guard previous?.isLetter == true else { return false }
+                pendingApostrophe = true
+            } else if !(character.isLetter || character.isWhitespace || ("0"..."9").contains(character) || ".,!?;:-".contains(character)) {
+                return false
+            }
+            previous = character
+        }
+        return !pendingApostrophe
     }
 
     /// The word before the one being corrected, in lowercase, when only
@@ -67,11 +88,13 @@ enum AutocorrectionPolicy {
         return first + " " + second
     }
 
-    static func correction(_ proposed: String, for word: String) -> String? {
+    /// `allowsKeywords` is for prose styles: there "and", "with", "this" and
+    /// "from" are English words, not code keywords to keep out of corrections.
+    static func correction(_ proposed: String, for word: String, allowsKeywords: Bool = false) -> String? {
         if proposed.contains(" ") { return splitCorrection(proposed, for: word) }
         guard (3...32).contains(proposed.count), proposed.allSatisfy(isASCIILetter), hasOrdinaryCase(proposed) else { return nil }
         let lower = proposed.lowercased()
-        guard lower != word.lowercased(), !keywords.contains(lower),
+        guard lower != word.lowercased(), allowsKeywords || !keywords.contains(lower),
               editDistance(word.lowercased(), lower) <= (word.count >= 5 ? 2 : 1) else { return nil }
         if word.first?.isUppercase == true { return lower.prefix(1).uppercased() + lower.dropFirst() }
         return lower
@@ -168,7 +191,7 @@ extension EditingEngine {
             correctionPreviousWord = AutocorrectionPolicy.previousWord(before: before.dropLast(word.count))
             defer { correctionTouches = []; correctionPreviousWord = nil }
             guard let proposed = correctionProvider?(word),
-                  let accepted = AutocorrectionPolicy.correction(proposed, for: word) else { return false }
+                  let accepted = AutocorrectionPolicy.correction(proposed, for: word, allowsKeywords: settings.style == .everyday) else { return false }
             corrected = accepted
         }
         let record = AutocorrectionState.Word(

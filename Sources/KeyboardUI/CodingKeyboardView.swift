@@ -2839,6 +2839,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     @objc private func handleSwipe(_ gesture: UIPanGestureRecognizer) {
         guard !isEditingSnippet, preferences.settings.swipeTyping, preferences.settings.smartEditingEnabled,
               !numbers, modifiers.isEmpty, !functionLayer, bounds.width > 0, gesture.numberOfTouches <= 1 else { invalidateSwipeContext(); return }
+        // When the press that starts a swipe uses a one-shot Shift, UIKit's cancel of
+        // that press rebuilds the keys, possibly just before this call. Lay them out
+        // now so key centers are never read from keys that have no frames yet.
+        layoutIfNeeded()
         let point = gesture.location(in: self)
         let normalized = SwipePoint(x: Double(point.x / bounds.width), y: Double(point.y / bounds.width))
         switch gesture.state {

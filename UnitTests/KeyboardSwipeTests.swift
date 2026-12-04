@@ -154,6 +154,8 @@ struct KeyboardSwipeTests {
         let fixture = try make()
         try key("Shift", in: fixture.keyboard).sendActions(for: .touchDown)
         try key("Shift", in: fixture.keyboard).sendActions(for: .touchUpInside)
+        // Shift rebuilds the keys; the layout pass between two touches places them.
+        fixture.keyboard.layoutIfNeeded()
         // The letter press that starts the swipe uses the one-shot Shift at
         // finger-down; UIKit then cancels it when the swipe is recognized.
         // With Shift on, the letter keys are titled in capitals.
@@ -190,6 +192,7 @@ struct KeyboardSwipeTests {
             let fixture = try make()
             if shifted {
                 try tap("Shift", in: fixture.keyboard)
+                fixture.keyboard.layoutIfNeeded()
             }
             let t = try key(shifted ? "T" : "t", in: fixture.keyboard)
             t.sendActions(for: .touchDown)

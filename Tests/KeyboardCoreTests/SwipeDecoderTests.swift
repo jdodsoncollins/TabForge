@@ -248,6 +248,36 @@ struct SwipeDecoderTests {
         return swipes
     }
 
+    private static func trace(_ word: String, geometry: Geometry, style: TraceStyle) -> [SwipePoint] {
+        let centers = geometry.centers
+        let targets = word.compactMap { centers[$0] }
+        guard let first = targets.first else { return [] }
+        var vertices = [first]
+        if style == .cornerCut {
+            for index in targets.indices.dropFirst().dropLast() {
+                vertices.append(interpolate(targets[index - 1], targets[index], fraction: 0.88))
+                vertices.append(interpolate(targets[index], targets[index + 1], fraction: 0.12))
+            }
+            vertices.append(targets.last!)
+        } else { vertices = targets }
+        var points = [first]
+        for (segment, pair) in zip(vertices, vertices.dropFirst()).enumerated() {
+            // Uneven sampling also dwells on repeated letters; arc-length normalization should
+            // prevent drawing speed or repeated sensor samples from changing the word.
+            let steps = style == .uneven ? [2, 17, 3, 11][segment % 4] : 8
+            for step in 1...steps {
+                var point = interpolate(pair.0, pair.1, fraction: Double(step) / Double(steps))
+                if style == .jitter {
+                    let sample = Double(points.count)
+                    point.x += sin(sample * 1.7) * 0.008
+                    point.y += cos(sample * 2.3) * (geometry.rowPitch / geometry.width) * 0.07
+                }
+                points.append(point)
+            }
+        }
+        return points
+    }
+
     private static func interpolate(_ a: SwipePoint, _ b: SwipePoint, fraction: Double) -> SwipePoint {
         SwipePoint(x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction)
     }

@@ -1239,27 +1239,6 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         onHeightChange?(desiredHeight)
     }
 
-    /// A touch that lands in the gap between keys goes to the nearest key, as
-    /// on the system keyboard, so a slightly off tap never types nothing. Keys'
-    /// own touch areas still decide first; this only catches what they miss.
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let hit = super.hitTest(point, with: event)
-        guard hit === self, let key = nearestKey(to: point) else { return hit }
-        return key
-    }
-
-    private func nearestKey(to point: CGPoint, within limit: CGFloat = 8) -> KeyButton? {
-        guard point.y >= keysTop else { return nil }
-        var best: (key: KeyButton, distance: CGFloat)?
-        for key in rows.flatMap({ $0 }) where !key.isHidden && key.isEnabled && key.isUserInteractionEnabled && key.superview === self {
-            let dx = max(key.frame.minX - point.x, 0, point.x - key.frame.maxX)
-            let dy = max(key.frame.minY - point.y, 0, point.y - key.frame.maxY)
-            let distance = (dx * dx + dy * dy).squareRoot()
-            if distance <= limit, distance < (best?.distance ?? .infinity) { best = (key, distance) }
-        }
-        return best?.key
-    }
-
     override func layoutSubviews() {
         super.layoutSubviews()
         var lowerPanelHeight: CGFloat?
@@ -2688,9 +2667,14 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     private var hostedBySystemKeyboard: Bool {
         (superview as? UIInputView)?.inputViewStyle == .keyboard
     }
+    /// iOS drops a keyboard extension's touches on pixels it leaves fully
+    /// clear, so a tap in the gap between keys would type nothing. Where the
+    /// system material should show through, paint a fill too faint to see.
+    static let touchableClear = UIColor(white: 1, alpha: 0.01)
     private func applyBackground() {
         let hosted = hostedBySystemKeyboard
-        backgroundColor = palette.surface(hostedBySystemKeyboard: hosted)
+        let surface = palette.surface(hostedBySystemKeyboard: hosted)
+        backgroundColor = surface.resolvedColor(with: traitCollection).cgColor.alpha == 0 ? Self.touchableClear : surface
         isOpaque = !(palette.matchesSystem && hosted)
     }
     override func didMoveToSuperview() {

@@ -153,7 +153,8 @@ final class ScriptKeyboardUITests: XCTestCase {
         }
         let tapLearning = row("Tap learning")
         XCTAssertTrue(tapLearning.waitForExistence(timeout: 5))
-        XCTAssertTrue(tapLearning.label.hasSuffix("Off"))
+        // Autocorrect is off by default, and the row says what it needs.
+        XCTAssertTrue(tapLearning.label.hasSuffix("needs Autocorrect prose"), tapLearning.label)
         tapLearning.tap()
         XCTAssertTrue(row("Learn my tap positions").waitForExistence(timeout: 5))
         XCTAssertTrue(row("Learns in TabForge in other apps").exists)

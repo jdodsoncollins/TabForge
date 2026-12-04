@@ -2119,8 +2119,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             action.subtitle = detail
             return action
         }
+        let canLearn = settings.smartEditingEnabled && settings.autocorrectProse
         let toggle = UIAction(title: "Learn my tap positions",
-            attributes: settings.smartEditingEnabled && settings.autocorrectProse ? [] : .disabled,
+            attributes: canLearn ? [] : .disabled,
             state: settings.learnTapPositions ? .on : .off) { [weak self] _ in
                 guard let self else { return }
                 self.preferences.settings.learnTapPositions.toggle()
@@ -2132,15 +2133,20 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 default: self.showStatus("Tap learning is on. It starts in a field that allows autocorrect.", seconds: 5)
                 }
             }
-        toggle.subtitle = "Sharpens autocorrect. Stays on this device; turning it off erases it."
+        // Say why the switch is greyed out instead of leaving it looking broken.
+        toggle.subtitle = !settings.smartEditingEnabled
+            ? "Works in the Code editor input profile, with Autocorrect prose on."
+            : settings.autocorrectProse
+                ? "Sharpens autocorrect. Stays on this device; turning it off erases it."
+                : "Turn on Autocorrect prose first, in Editing preferences."
         var items: [UIMenuElement] = [toggle]
         let menuSubtitle: String
         if isPreview {
             // Autocorrect, and so learning, stays off in the playground.
             items.append(line("Learns in TabForge in other apps", "Open its gear menu there to see what it has learned."))
-            menuSubtitle = settings.learnTapPositions ? "On" : "Off"
+            menuSubtitle = settings.learnTapPositions ? "On" : canLearn ? "Off" : "Off · needs Autocorrect prose"
         } else if !settings.learnTapPositions {
-            menuSubtitle = settings.smartEditingEnabled && settings.autocorrectProse ? "Off" : "Off · needs Autocorrect prose"
+            menuSubtitle = canLearn ? "Off" : "Off · needs Autocorrect prose"
         } else {
             let adaptation = currentTouchAdaptation() ?? TouchAdaptation()
             let summary = adaptation.summary

@@ -8,12 +8,13 @@
 //   swiftc -O -parse-as-library -I .build/release/Modules \
 //     Scripts/evaluate-swipe-futo.swift .build/release/KeyboardCore.build/*.o \
 //     -o /tmp/tabforge-evaluate-swipe-futo
-//   /tmp/tabforge-evaluate-swipe-futo test.jsonl qwerty.json --skip 20000
+//   /tmp/tabforge-evaluate-swipe-futo test.jsonl qwerty.json --skip 20000 --limit 16830
 //
 // Rows whose word is not plain ASCII letters, and rows the dataset marks
 // invalid, are ignored before counting, so `--skip 20000` leaves out the rows
 // the decoder was tuned on (see docs/swipe-accuracy.md). Words outside the
-// bundled lexicon are not scored. Optional: `--limit N` scores at most N.
+// bundled lexicon are not scored. `--limit N` scores at most N; 16830 stops at
+// the end of the documented held-out rows.
 
 import Foundation
 import KeyboardCore

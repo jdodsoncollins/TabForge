@@ -38,8 +38,8 @@ so `swift test` can check real accuracy; see THIRD_PARTY_NOTICES.md.
 | Decoder | First guess right | Right word in the top three |
 | --- | --- | --- |
 | 2.0 (build 23) | 76.8% | 87.1% |
-| New, without the word before | 89.2% | 96.3% |
-| New, with the word before | 90.4% | 96.6% |
+| New, without the word before | 89.1% | 96.2% |
+| New, with the word before | 90.3% | 96.6% |
 
 In other words, wrong first guesses fell from about one swipe in four to about one in
 ten.
@@ -107,14 +107,18 @@ These changes in `CodingKeyboardView` were found by reading the gesture code:
   yet swipe "don't" or "I'm".
 - Weights were tuned for the population, not for one person. Nothing here learns from
   the person's own swipes.
-- Decoding time was measured only on a development Mac. On a phone the wider candidate
-  set costs roughly twice 2.0's work per swipe; it is bounded by the endpoint buckets,
-  an early exit in the shape check, and the fixed shortlist.
+- Decoding time was measured only on a development Mac: a median of about 2 ms and a
+  95th percentile of about 8 ms per swipe. On a phone the wider candidate set costs
+  roughly twice 2.0's work per swipe; it is bounded by the endpoint buckets, an early
+  exit in the shape check, and the fixed shortlist.
 
 ## Reproducing
 
 [Scripts/evaluate-swipe-futo.swift](../Scripts/evaluate-swipe-futo.swift) runs the Swift
 decoder over a downloaded `test.jsonl` and `qwerty.json` and prints the table's "new"
-rows and the decoding time; its header has the build commands. The 2.0 row and the
-tuning came from a Python port of both decoders that was checked against this Swift
-code on the same swipes; it is not part of the repository.
+rows and the decoding time; its header has the build commands. Run it with
+`--skip 20000 --limit 16830` for the held-out set above; without `--limit` it goes on
+past row 38,912 to the end of the file (19,589 dictionary words, with nearly the same
+results). The 2.0 row and the tuning came from a Python port of both decoders, which is
+not part of the repository. On the held-out set the port's "new" figures were within 0.1
+point of the Swift decoder's, which the table reports.

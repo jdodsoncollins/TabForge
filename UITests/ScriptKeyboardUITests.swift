@@ -138,6 +138,23 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, initial + "as")
     }
 
+    func testTapLearningSettingsOpenWithTheirStatus() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--show-keyboard"]
+        app.launch()
+        let gear = app.buttons["keyboard.quickSettings"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        gear.tap()
+        app.buttons["Editing preferences"].tap()
+        // Built when Editing preferences opens, so its status is current.
+        let tapLearning = app.buttons["Tap learning"]
+        XCTAssertTrue(tapLearning.waitForExistence(timeout: 5))
+        tapLearning.tap()
+        XCTAssertTrue(app.buttons["Learn my tap positions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Learns in TabForge in other apps"].exists)
+        XCTAssertTrue(app.buttons["Suggestions don’t learn from typing"].exists)
+    }
+
     func testThemeSettingsPreviewAndSelection() {
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting", "--show-keyboard"]

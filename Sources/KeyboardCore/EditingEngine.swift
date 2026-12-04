@@ -250,6 +250,17 @@ public final class EditingEngine {
         return wordPairs.successors(of: previous, limit: 3).map { $0 == "i" ? "I" : $0 }
     }
 
+    /// The word a swipe at the cursor would follow, with the word pairs that
+    /// rank it, when the word before is in the same sentence. A swipe after a
+    /// letter adds its own space, so that word counts too. Nil unless
+    /// prediction from the word before is on and its table is loaded.
+    public func swipeContext() -> (previous: String, pairs: WordPairModel)? {
+        guard settings.contextPrediction, settings.smartEditingEnabled, let wordPairs,
+              var context = document.contextBeforeInput(maximumCharacters: 64) else { return nil }
+        if context.last.map(AutocorrectionPolicy.isASCIILetter) == true { context += " " }
+        return AutocorrectionPolicy.previousWord(before: context).map { ($0, wordPairs) }
+    }
+
     /// Relative likelihood of each letter a–z being typed next, from the
     /// word so far and the word before it. Nil when nothing useful is known.
     public func nextLetterWeights() -> [Double]? {

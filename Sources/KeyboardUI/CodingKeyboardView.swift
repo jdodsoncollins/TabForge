@@ -300,6 +300,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     private var touchAdaptation = TouchAdaptation()
     private var touchAdaptationLoaded = false
     private var unsavedTouchSamples = 0
+    /// Words tap learning used since the keyboard last appeared, so its
+    /// settings can show that it is learning. A count in memory only.
+    private var tapLearningWords = 0
     @MainActor private struct SwipeAnchor {
         let identifier: UUID?
         let before: String?
@@ -640,8 +643,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         guard preferences.settings != lastSettings else { return }
         invalidateSwipeContext()
         if !preferences.settings.learnTapPositions {
-            touchAdaptation = TouchAdaptation(); unsavedTouchSamples = 0
-            if lastSettings?.learnTapPositions == true { preferences.eraseTouchAdaptation() }
+            touchAdaptation = TouchAdaptation(); unsavedTouchSamples = 0; tapLearningWords = 0
+            // Also on the first pass in a new process: the app may have turned
+            // learning off while the keyboard was closed, and off means erased.
+            if lastSettings?.learnTapPositions != false { preferences.eraseTouchAdaptation() }
         }
         if !preferences.settings.swipeTyping || !preferences.settings.smartEditingEnabled { language.dropSwipeIndex() }
         if !needsLanguageResources { language.release() }
@@ -2075,11 +2080,117 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     /// each tap meant. Only per-key average offsets are kept, never the word.
     private func learnTaps(_ word: String, touches: [SwipePoint?], geometry: KeyGeometry) {
         guard touches.count == word.count, currentTouchAdaptation() != nil else { return }
+        let wasInUse = touchAdaptation.isInUse
+        var learned = false
         for (letter, touch) in zip(word, touches) {
-            if let touch { touchAdaptation.record(letter: letter, touch: touch, geometry: geometry) }
+            if let touch, touchAdaptation.record(letter: letter, touch: touch, geometry: geometry) { learned = true }
         }
+        guard learned else { return }
+        tapLearningWords += 1
         unsavedTouchSamples += 1
         if unsavedTouchSamples >= 20 { saveTouchAdaptation() }
+        if !wasInUse && touchAdaptation.isInUse {
+            showStatus("Tap learning: autocorrect now uses where you tap. Progress is in Editing preferences.", seconds: 5)
+        }
+    }
+
+    private enum TapLearningState {
+        case off, needsAutocorrect, needsEditorProfile, editingSnippet, pausedInField, pausedForMemory, learning
+    }
+
+    /// Whether tap learning can learn right now, in this field.
+    private var tapLearningState: TapLearningState {
+        let settings = preferences.settings
+        guard settings.learnTapPositions else { return .off }
+        guard settings.smartEditingEnabled else { return .needsEditorProfile }
+        guard settings.autocorrectProse else { return .needsAutocorrect }
+        if isEditingSnippet { return .editingSnippet }
+        guard engine.document.allowsAutocorrection else { return .pausedInField }
+        guard language.tier >= .standard else { return .pausedForMemory }
+        return .learning
+    }
+
+    /// Tap learning's switch, with whether it is learning in this field and
+    /// what it has learned, measured when the menu opens.
+    func tapLearningMenu() -> UIMenu {
+        let settings = preferences.settings
+        func line(_ text: String, _ detail: String? = nil) -> UIAction {
+            let action = UIAction(title: text, attributes: .disabled) { _ in }
+            action.subtitle = detail
+            return action
+        }
+        let canLearn = settings.smartEditingEnabled && settings.autocorrectProse
+        let toggle = UIAction(title: "Learn my tap positions",
+            attributes: canLearn ? [] : .disabled,
+            state: settings.learnTapPositions ? .on : .off) { [weak self] _ in
+                guard let self else { return }
+                self.preferences.settings.learnTapPositions.toggle()
+                self.applySettings()
+                if self.isPreview { return }
+                switch self.tapLearningState {
+                case .off: self.showStatus("Tap learning is off. What it learned was erased.")
+                case .learning: self.showStatus("Learning from words you tap and keep. Progress is in Editing preferences.", seconds: 5)
+                default: self.showStatus("Tap learning is on. It starts in a field that allows autocorrect.", seconds: 5)
+                }
+            }
+        // Say why the switch is greyed out instead of leaving it looking broken.
+        toggle.subtitle = !settings.smartEditingEnabled
+            ? "Works in the Code editor input profile, with Autocorrect prose on."
+            : settings.autocorrectProse
+                ? "Sharpens autocorrect. Stays on this device; turning it off erases it."
+                : "Turn on Autocorrect prose first, in Editing preferences."
+        var items: [UIMenuElement] = [toggle]
+        let menuSubtitle: String
+        if isPreview {
+            // Autocorrect, and so learning, stays off in the playground.
+            items.append(line("Learns in TabForge in other apps", "Open its gear menu there to see what it has learned."))
+            menuSubtitle = settings.learnTapPositions ? "On" : canLearn ? "Off" : "Off · needs Autocorrect prose"
+        } else if !settings.learnTapPositions {
+            menuSubtitle = canLearn ? "Off" : "Off · needs Autocorrect prose"
+        } else {
+            let adaptation = currentTouchAdaptation() ?? TouchAdaptation()
+            let summary = adaptation.summary
+            let state = tapLearningState
+            let now: String, short: String
+            switch state {
+            case .learning:
+                now = "Learning in this field"
+                short = summary.isInUse
+                    ? "Learning · \(summary.tunedLetters.count) of \(TapLearningSummary.letterCount) letters tuned"
+                    : "Learning · getting started"
+            case .pausedInField: now = "Paused: this field turns autocorrect off"; short = "On · paused in this field"
+            case .pausedForMemory: now = "Paused: iOS is short on memory"; short = "On · paused to save memory"
+            case .needsAutocorrect: now = "Paused: turn on Autocorrect prose"; short = "On · needs Autocorrect prose"
+            case .needsEditorProfile: now = "Paused: works in the Code editor profile"; short = "On · needs the Code editor profile"
+            case .editingSnippet: now = "Paused while you edit a snippet"; short = "On · paused"
+            case .off: now = "Off"; short = "Off"
+            }
+            let words = tapLearningWords
+            var status: [UIMenuElement] = [
+                line(now, "Learns from words you tap out, spelled right, and finish with Space."),
+                line(words == 0
+                     ? "No words yet since the keyboard opened"
+                     : "Learned from \(words) \(words == 1 ? "word" : "words") since the keyboard opened"),
+                line(summary.progress, summary.remaining)
+            ]
+            if let habit = summary.habit { status.append(line(habit)) }
+            items.append(UIMenu(options: .displayInline, children: status))
+            let forget = UIAction(title: "Forget what it learned", image: UIImage(systemName: "trash"),
+                                  attributes: adaptation.isEmpty ? .disabled : .destructive) { [weak self] _ in
+                guard let self else { return }
+                self.touchAdaptation = TouchAdaptation(); self.touchAdaptationLoaded = true
+                self.unsavedTouchSamples = 0; self.tapLearningWords = 0
+                self.preferences.eraseTouchAdaptation()
+                self.showStatus("Tap positions forgotten. Learning starts over.")
+            }
+            forget.subtitle = "Learning stays on and starts again."
+            items.append(UIMenu(options: .displayInline, children: [forget]))
+            menuSubtitle = short
+        }
+        items.append(line("Suggestions don’t learn from typing", "They use nearby text, built-in lists and words you add with + in the bar."))
+        let menu = UIMenu(title: "Tap learning", image: UIImage(systemName: "hand.tap"), children: items)
+        menu.subtitle = menuSubtitle
+        return menu
     }
 
     private func saveTouchAdaptation() {
@@ -2238,13 +2349,13 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                     self.showStatus("Autocorrect is unavailable in this field")
                 }
             }
-        let tapLearning = UIAction(title: "Learn my tap positions",
-            attributes: settings.smartEditingEnabled && settings.autocorrectProse ? [] : .disabled,
-            state: settings.learnTapPositions ? .on : .off) { [weak self] _ in
-                guard let self else { return }
-                self.preferences.settings.learnTapPositions.toggle()
-                self.applySettings()
+        // Built when Editing preferences opens, so its status is current.
+        let tapLearning = UIDeferredMenuElement.uncached { [weak self] completion in
+            MainActor.assumeIsolated {
+                guard let menu = self?.tapLearningMenu() else { completion([]); return }
+                completion([menu])
             }
+        }
         autocorrect.subtitle = "On Space in supported prose fields. Delete immediately to undo."
         let hapticsAllowed = capabilities.allows(.haptics, in: settings)
         let haptics: UIAction
@@ -2264,7 +2375,6 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 ? "Uses Full Access. Off until you turn it on."
                 : "Needs Full Access, which is off. Key click sounds work without it."
         }
-        tapLearning.subtitle = "Sharpens autocorrect. Stays on this device; turning it off erases it."
         let resetAction = UIAction(title: "Reset keyboard preferences and snippets", attributes: .destructive) { [weak self] _ in
             guard let self, self.activeKeyPresses.isEmpty, self.keyPresses.isEmpty else { return }
             self.preferences.reset(); self.applySettings(); self.showStatus("Keyboard preferences and snippets reset")
@@ -2701,6 +2811,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         invalidateSwipeContext()
         saveTouchAdaptation()
         touchAdaptation = TouchAdaptation(); touchAdaptationLoaded = false
+        tapLearningWords = 0
         language.release()
         feedback = nil
         engine.forgetDeclinedCorrections(); engine.endSnippetSession()

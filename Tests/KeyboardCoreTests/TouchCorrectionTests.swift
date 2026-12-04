@@ -127,6 +127,39 @@ struct TouchCorrectionTests {
         #expect(corrector.correction(for: "bat", touches: touches, adaptation: low) == "hat")
     }
 
+    @Test func learningSummaryShowsProgressFromStoredAveragesOnly() {
+        let geometry = KeyGeometry.qwerty
+        var adaptation = TouchAdaptation()
+        #expect(!adaptation.summary.isInUse)
+        #expect(adaptation.summary.tapsBeforeUse == TouchAdaptation.minimumSamples)
+        #expect(adaptation.summary.habit == nil && adaptation.summary.remaining == nil)
+        let e = geometry.center(101)!
+        let lowLeft = SwipePoint(x: e.x - 0.1, y: e.y + 0.1)
+        // An outlier teaches nothing, and the caller can tell.
+        let outlierUsed = adaptation.record(letter: "e", touch: SwipePoint(x: e.x + 3, y: e.y), geometry: geometry)
+        #expect(!outlierUsed)
+        let tapUsed = adaptation.record(letter: "e", touch: lowLeft, geometry: geometry)
+        #expect(tapUsed)
+        #expect(adaptation.summary.tapsBeforeUse == TouchAdaptation.minimumSamples - 1)
+        #expect(adaptation.summary.progress == "Getting started: about 11 more taps before autocorrect uses it")
+        for _ in 1..<TouchAdaptation.minimumSamples { adaptation.record(letter: "e", touch: lowLeft, geometry: geometry) }
+        var summary = adaptation.summary
+        #expect(summary.isInUse && summary.tapsBeforeUse == 0)
+        #expect(summary.tunedLetters == ["e"])
+        #expect(summary.progress == "1 of 26 letters tuned")
+        #expect(summary.habit == "Your taps land a little low and to the left")
+
+        // Once only a few letters are left, they are named.
+        for letter in "abcdfghijklmnopqrstuvw" {
+            let center = geometry.center(letter.asciiValue!)!
+            for _ in 0..<TouchAdaptation.minimumSamples { adaptation.record(letter: letter, touch: center, geometry: geometry) }
+        }
+        summary = adaptation.summary
+        #expect(summary.untunedLetters == ["x", "y", "z"])
+        #expect(summary.remaining == "Still learning: x, y, z")
+        #expect(summary.habit == "Your taps land near the middle of each key")
+    }
+
     @Test func adaptationRoundTripsAsCoordinatesOnly() throws {
         var adaptation = TouchAdaptation()
         adaptation.record(letter: "e", touch: KeyGeometry.qwerty.center(101)!, geometry: .qwerty)

@@ -174,6 +174,13 @@ public final class Lexicon: Sendable {
         return index < count && self.word(at: index).elementsEqual(key) ? index : nil
     }
 
+    /// The index of a word given as lowercase ASCII bytes, such as a word-pair entry.
+    func index(ofLowercase word: some Collection<UInt8>) -> Int? {
+        let key = Array(word)
+        let index = lowerBound(key)
+        return index < count && self.word(at: index).elementsEqual(key) ? index : nil
+    }
+
     public func contains(_ word: String) -> Bool { index(of: word) != nil }
 
     /// The word's Zipf frequency, or nil when it is not listed.

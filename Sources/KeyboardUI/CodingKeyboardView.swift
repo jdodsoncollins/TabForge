@@ -322,6 +322,21 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     private var swipeReplacementAnchor: SwipeAnchor?
     private var swipeWords: [String] = []
     private var lastSwipeWord: String?
+    /// The letter press a swipe starts from, captured at finger-down: by the
+    /// time a swipe is recognized, that press has already used a one-shot Shift
+    /// and any latched modifier, and UIKit cancels it (the keys may even be
+    /// rebuilt). Any other key's touch-down, or a completed press, clears it.
+    private struct SwipeOrigin {
+        let action: KeyAction
+        let press: KeyPress
+        let touch: SwipePoint?
+        /// The area that received the touch, in this view's coordinates.
+        let area: CGRect
+    }
+    private var swipeOrigin: SwipeOrigin?
+    /// Where the current swipe began, and whether the finger has left that key.
+    private var swipeStart: SwipeOrigin?
+    private var swipeLeftStartKey = false
     private let swipeLayer = CAShapeLayer()
     private var scrubTranslation: CGFloat = 0
     private var isScrubbing = false
@@ -1036,7 +1051,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         } else if ![.mode, .symbols, .function, .settings, .symbolPage].contains(key.action) {
             // Capture a chord at finger-down, so releasing its modifier before
             // this finger lifts cannot turn it into an ordinary character.
-            keyPresses[ObjectIdentifier(key)] = KeyPress(modifiers: modifiers, uppercase: uppercase || shiftHeld)
+            let press = KeyPress(modifiers: modifiers, uppercase: uppercase || shiftHeld)
+            keyPresses[ObjectIdentifier(key)] = press
+            swipeOrigin = isLetterKey(key) ? SwipeOrigin(action: key.action, press: press, touch: tapPoint(key), area: touchArea(key)) : nil
             usedHeldModifiers.formUnion(heldModifiers)
             if !latchedModifiers.isEmpty {
                 latchedModifiers = []; updateModifierButtons()
@@ -1561,6 +1578,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         }
         if isScrubbing { isScrubbing = false; return }
         statusTask?.cancel(); statusLabel.isHidden = true
+        swipeOrigin = nil
+        if action == .delete, (capturedModifiers ?? modifiers).isEmpty, deleteSwipedWord() { return }
         invalidateSwipeContext()
         if action == .dictate { startDictation(); return }
         if action == .paste { pasteFromClipboard(); updateAutoCapitalization(); refreshContext(); return }
@@ -2105,11 +2124,14 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             // A verified native replacement temporarily selects its source.
             // Preserve alternatives across those synchronous host callbacks.
             let alternatives = swipeWords
+            // An alternative keeps the capitals the swiped word was given.
+            let cased = last.count > 1 && last == last.uppercased() && last != last.lowercased() ? word.uppercased()
+                : last.first?.isUppercase == true ? word.prefix(1).uppercased() + word.dropFirst() : word
             guard swipeReplacementAnchor?.matches(engine.document) == true,
-                  engine.document.replaceTextBeforeCursor(last, with: word) else {
+                  engine.document.replaceTextBeforeCursor(last, with: cased) else {
                 invalidateSwipeContext(); refreshContext(); return
             }
-            lastSwipeWord = word
+            lastSwipeWord = cased
             swipeWords = alternatives
             swipeReplacementAnchor = SwipeAnchor(engine.document)
             swipeGeneration &+= 1
@@ -2118,6 +2140,20 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             updateCombinedMenu()
         } else { engine.complete(word) }
         refreshContext()
+    }
+
+    /// Delete right after a swipe removes the whole swiped word, as on the
+    /// system keyboard. Only the verified word at the same cursor is removed;
+    /// otherwise Delete removes one character as usual.
+    private func deleteSwipedWord() -> Bool {
+        guard let word = lastSwipeWord, swipeReplacementAnchor?.matches(engine.document) == true else { return false }
+        engine.invalidateAutocorrection()
+        guard engine.document.replaceTextBeforeCursor(word, with: "") else { return false }
+        invalidateSwipeContext()
+        lastSpaceTime = .distantPast
+        updateAutoCapitalization()
+        refreshContext()
+        return true
     }
 
     private var snippetInputSettings: KeyboardSettings {
@@ -2760,11 +2796,24 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             return !trackpadActive && preferences.settings.cursorScrubbing && preferences.settings.compatibility != .terminal && modifiers.isEmpty
         }
         guard preferences.settings.swipeTyping, preferences.settings.smartEditingEnabled, !numbers, !functionLayer, modifiers.isEmpty else { return false }
-        let point = gestureRecognizer.location(in: self)
-        return rows.flatMap { $0 }.contains { key in
-            if case .text(let value) = key.action { return value.count == 1 && value.first!.isLetter && key.frame.contains(point) }
-            return false
-        }
+        guard letterKey(at: gestureRecognizer.location(in: self)) != nil else { return false }
+        // A letter pressed with a modifier is a shortcut, not the start of a swipe.
+        if let origin = swipeOrigin, !origin.press.modifiers.isEmpty { return false }
+        return true
+    }
+    private func touchArea(_ key: KeyButton) -> CGRect {
+        key.touchFrame.isEmpty ? key.frame : key.frame.union(key.touchFrame)
+    }
+    private func isLetterKey(_ key: KeyButton) -> Bool {
+        if case .text(let value) = key.action { return value.count == 1 && value.first?.isLetter == true }
+        return false
+    }
+    private func letterKey(at point: CGPoint) -> KeyButton? {
+        rows.flatMap { $0 }.first { !$0.isHidden && isLetterKey($0) && $0.frame.contains(point) }
+    }
+    private func swipeStartPoint(_ gesture: UIPanGestureRecognizer) -> CGPoint {
+        let point = gesture.location(in: self), translation = gesture.translation(in: self)
+        return CGPoint(x: point.x - translation.x, y: point.y - translation.y)
     }
     /// Host-owned cursor/field changes must not carry a gesture or replacement into another input.
     func invalidateSwipeContext() {
@@ -2772,6 +2821,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         swipeTrace = []; swipePath = UIBezierPath(); swipeLayer.path = nil
         swipeAnchor = nil; swipeBounds = nil; swipeCenters = nil; swipeReplacementAnchor = nil
         swipeWords = []; lastSwipeWord = nil
+        swipeStart = nil; swipeLeftStartKey = false
     }
 
     private func swipeKeyCenters() -> [Character: SwipePoint] {
@@ -2789,6 +2839,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     @objc private func handleSwipe(_ gesture: UIPanGestureRecognizer) {
         guard !isEditingSnippet, preferences.settings.swipeTyping, preferences.settings.smartEditingEnabled,
               !numbers, modifiers.isEmpty, !functionLayer, bounds.width > 0, gesture.numberOfTouches <= 1 else { invalidateSwipeContext(); return }
+        // When the press that starts a swipe uses a one-shot Shift, UIKit's cancel of
+        // that press rebuilds the keys, possibly just before this call. Lay them out
+        // now so key centers are never read from keys that have no frames yet.
+        layoutIfNeeded()
         let point = gesture.location(in: self)
         let normalized = SwipePoint(x: Double(point.x / bounds.width), y: Double(point.y / bounds.width))
         switch gesture.state {
@@ -2799,10 +2853,21 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             swipeBounds = bounds
             swipeCenters = swipeKeyCenters()
             hidePreview()
-            let translation = gesture.translation(in: self)
-            swipeTrace = [SwipePoint(x: Double((point.x - translation.x) / bounds.width), y: Double((point.y - translation.y) / bounds.width)), normalized]
+            let startPoint = swipeStartPoint(gesture)
+            // The letter that received this finger's touch-down, or the one under
+            // the start point when there was none (an assistive or test gesture).
+            if let origin = swipeOrigin {
+                swipeStart = origin
+            } else if let key = letterKey(at: startPoint) {
+                swipeStart = SwipeOrigin(action: key.action, press: KeyPress(modifiers: modifiers, uppercase: uppercase || shiftHeld),
+                                         touch: SwipePoint(x: Double(startPoint.x / bounds.width), y: Double(startPoint.y / bounds.width)),
+                                         area: touchArea(key))
+            }
+            swipeOrigin = nil
+            swipeLeftStartKey = swipeStart?.area.contains(point) != true
+            swipeTrace = [SwipePoint(x: Double(startPoint.x / bounds.width), y: Double(startPoint.y / bounds.width)), normalized]
             swipePath = UIBezierPath()
-            swipePath.move(to: CGPoint(x: point.x - translation.x, y: point.y - translation.y))
+            swipePath.move(to: startPoint)
             swipePath.addLine(to: point)
             swipeLayer.path = swipePath.cgPath
         case .changed:
@@ -2820,20 +2885,34 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             swipeTrace.append(normalized)
             swipePath.addLine(to: point)
             swipeLayer.path = swipePath.cgPath
+            if swipeStart?.area.contains(point) != true { swipeLeftStartKey = true }
         case .ended:
             guard swipeBounds == bounds, let centers = swipeCenters, centers == swipeKeyCenters(),
                   swipeAnchor?.matches(engine.document) == true else { invalidateSwipeContext(); return }
+            let start = swipeStart
+            // A tap whose finger slid a little but never left its key is still
+            // that key's tap, with the Shift and modifiers it had at finger-down.
+            if let start, !swipeLeftStartKey, start.area.contains(point) {
+                invalidateSwipeContext()
+                perform(start.action, capturedModifiers: start.press.modifiers, capturedUppercase: start.press.uppercase, touch: start.touch)
+                return
+            }
             engine.invalidateAutocorrection()
             swipeTrace.append(normalized)
             guard let decoder = language.swipeDecoder() else {
                 showStatus("Swipe is paused to save memory")
                 invalidateSwipeContext(); return
             }
-            let candidates = decoder.candidates(trace: swipeTrace, centers: centers, document: engine.documentVocabulary())
+            let context = engine.swipeContext()
+            let candidates = decoder.candidates(trace: swipeTrace, centers: centers, document: engine.documentVocabulary(),
+                                                previous: context?.previous, pairs: context?.pairs)
             if let word = candidates.first {
                 let prefix = engine.document.contextBeforeInput(maximumCharacters: 1)?.last
                 if prefix?.isLetter == true || prefix?.isNumber == true { engine.document.insert(" ") }
-                let output = uppercase ? word.prefix(1).uppercased() + word.dropFirst() : word
+                // The Shift that was on when the finger went down applies, even
+                // though the press that started the swipe has already used it.
+                let capitals = start?.press.uppercase ?? uppercase
+                let output = capsLock ? word.uppercased() : capitals ? word.prefix(1).uppercased() + word.dropFirst() : word
                 engine.document.insert(output); lastSwipeWord = output
                 swipeWords = candidates
                 swipeReplacementAnchor = SwipeAnchor(engine.document)

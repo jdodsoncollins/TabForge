@@ -150,6 +150,66 @@ struct KeyboardSwipeTests {
         }
     }
 
+    @Test func shiftOnAtFingerDownCapitalizesTheSwipedWord() throws {
+        let fixture = try make()
+        try key("Shift", in: fixture.keyboard).sendActions(for: .touchDown)
+        try key("Shift", in: fixture.keyboard).sendActions(for: .touchUpInside)
+        // Shift rebuilds the keys; the layout pass between two touches places them.
+        fixture.keyboard.layoutIfNeeded()
+        // The letter press that starts the swipe uses the one-shot Shift at
+        // finger-down; UIKit then cancels it when the swipe is recognized.
+        // With Shift on, the letter keys are titled in capitals.
+        let t = try key("T", in: fixture.keyboard)
+        t.sendActions(for: .touchDown)
+        t.sendActions(for: .touchCancel)
+        start(fixture); finish(fixture)
+        #expect(fixture.document.text == "seed\nTesting")
+    }
+
+    @Test func deleteRightAfterASwipeRemovesTheWholeWord() throws {
+        let fixture = try make()
+        fixture.document.insert("one")
+        start(fixture); finish(fixture)
+        #expect(fixture.document.text == "seed\none testing")
+        try tap("Delete", in: fixture.keyboard)
+        #expect(fixture.document.text == "seed\none ")
+        // The next Delete is an ordinary one.
+        try tap("Delete", in: fixture.keyboard)
+        #expect(fixture.document.text == "seed\none")
+    }
+
+    @Test func deleteAfterTheCursorMovedRemovesOneCharacter() throws {
+        let fixture = try make()
+        start(fixture); finish(fixture)
+        #expect(fixture.document.text == "seed\ntesting")
+        fixture.document.move(by: -1)
+        try tap("Delete", in: fixture.keyboard)
+        #expect(fixture.document.text == "seed\ntestig")
+    }
+
+    @Test func aTapThatSlidesWithinItsKeyTypesThatLetter() throws {
+        for shifted in [false, true] {
+            let fixture = try make()
+            if shifted {
+                try tap("Shift", in: fixture.keyboard)
+                fixture.keyboard.layoutIfNeeded()
+            }
+            let t = try key(shifted ? "T" : "t", in: fixture.keyboard)
+            t.sendActions(for: .touchDown)
+            t.sendActions(for: .touchCancel)
+            let center = CGPoint(x: t.frame.midX, y: t.frame.midY)
+            let drift = min(t.frame.width, t.frame.height) * 0.3
+            let pan = TestPan(target: nil, action: nil)
+            pan.origin = center
+            fixture.keyboard.addGestureRecognizer(pan)
+            send(pan, to: fixture.keyboard, state: .began, point: CGPoint(x: center.x + drift * 0.6, y: center.y + drift * 0.3))
+            send(pan, to: fixture.keyboard, state: .changed, point: CGPoint(x: center.x + drift, y: center.y + drift * 0.5))
+            send(pan, to: fixture.keyboard, state: .ended, point: CGPoint(x: center.x + drift, y: center.y + drift * 0.6), touches: 0)
+            fixture.keyboard.removeGestureRecognizer(pan)
+            #expect(fixture.document.text == (shifted ? "seed\nT" : "seed\nt"))
+        }
+    }
+
     @Test func changedHostTextDoesNotReceiveAWordStartedElsewhere() throws {
         let fixture = try make()
         start(fixture)
@@ -370,6 +430,18 @@ struct KeyboardSwipeTests {
             send(pan, to: keyboard, state: .changed, point: point)
         }
         send(pan, to: keyboard, state: .ended, point: path.last!, touches: 0)
+    }
+
+    private func key(_ name: String, in keyboard: CodingKeyboardView) throws -> UIButton {
+        try #require(keyboard.subviews.compactMap { $0 as? UIButton }.first {
+            !$0.isHidden && $0.accessibilityIdentifier == "key.\(name)"
+        }, Comment(rawValue: "No visible key.\(name)"))
+    }
+
+    private func tap(_ name: String, in keyboard: CodingKeyboardView) throws {
+        let button = try key(name, in: keyboard)
+        button.sendActions(for: .touchDown)
+        button.sendActions(for: .touchUpInside)
     }
 
     private func layout(_ keyboard: CodingKeyboardView, in host: CGSize) {

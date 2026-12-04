@@ -137,6 +137,11 @@ struct SettingsView: View {
                 )
                 .accessibilityIdentifier("settings.attribution.ngram")
                 AttributionLink(
+                    title: "FUTO swipe dataset", detail: "Real people’s swipes (MIT, © 2025 FUTO), used to tune and test swipe typing. None of it is in the app.",
+                    symbol: "hand.draw", destination: URL(string: "https://huggingface.co/datasets/futo-org/swipe.futo.org")!
+                )
+                .accessibilityIdentifier("settings.attribution.futo")
+                AttributionLink(
                     title: "gemoji", detail: "Emoji names from GitHub’s gemoji (MIT) for the emoji shortcodes in Labs.",
                     symbol: "face.smiling", destination: URL(string: "https://github.com/github/gemoji")!
                 )
@@ -351,12 +356,12 @@ struct SmartInputInfoView: View {
                 Text("Hold the space bar still, then move, to steer the cursor like a trackpad. Pull down on a letter to run its shortcut. Type arithmetic such as 0x1F + 2 and the bar offers the result.").foregroundStyle(.secondary)
             }
             Section("Swipe typing · beta") {
-                Text("Slide across letter keys to write English words and programming terms. Open the gear menu → Swipe alternatives to choose another match. The dictionary is bundled offline, and names already used in the text around the cursor can be swiped in their own spelling. Recognition remains experimental; other identifiers and other languages may need tap typing.")
+                Text("Slide across letter keys to write English words and programming terms. Open the gear menu → Swipe alternatives to choose another match, or press Delete right away to remove the word. Matches weigh how common each word is and the word before it. The dictionary is bundled offline, and names already used in the text around the cursor can be swiped in their own spelling. Recognition remains experimental; other identifiers and other languages may need tap typing.")
                 Text("When iOS reports little free memory for the keyboard, it turns swipe off first and then the bundled word list, rather than risk being closed.").foregroundStyle(.secondary)
             }
             Section("Apple Intelligence") {
                 Text("The playground’s native text editor allows system Writing Tools through the text selection menu on supported devices. Availability depends on your device, language, and Apple Intelligence settings. Review generated changes carefully when working with source code.")
-                Text("Apple doesn’t expose its QuickPath swipe decoder to third-party keyboards. TabForge uses its own geometric decoder and an included English dictionary. It does not download a model, and it learns only tap positions, only if you turn that on.").foregroundStyle(.secondary)
+                Text("Apple doesn’t expose its QuickPath swipe decoder to third-party keyboards. TabForge uses its own geometric decoder, tuned on FUTO’s public dataset of real people’s swipes, and an included English dictionary. It does not download a model, and it learns only tap positions, only if you turn that on.").foregroundStyle(.secondary)
             }
         }.navigationTitle("Smart input").navigationBarTitleDisplayMode(.inline)
     }

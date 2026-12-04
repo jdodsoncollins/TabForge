@@ -211,6 +211,34 @@ EFKey is a closed-source keyboard that was studied only from its public descript
 
 Hex's downloadable speech models (Parakeet and others) and its model runtime are not included, and TabForge does not download a model.
 
+## FUTO swipe dataset
+
+TabForge's swipe decoder weights were tuned, and are tested, on real people's swipes from FUTO's public [swipe.futo.org dataset](https://huggingface.co/datasets/futo-org/swipe.futo.org) (`swipe-1`, test split), described in "FUTO Swipe: Layout-Agnostic Neural Swipe Decoding" (arXiv 2606.25247). None of it is in the app. `Tests/KeyboardCoreTests/Fixtures/futo-swipes-300.tsv` keeps 300 of those swipes for the package tests: only each target word, the word before it and the path, plus the dataset's QWERTY key centers. [Swipe accuracy](docs/swipe-accuracy.md) describes the method. The dataset's license, verified December 3, 2026, is reproduced below.
+
+```text
+MIT License
+
+Copyright (c) 2025 FUTO
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Researched swipe alternatives
 
-The [swipe-engine research](docs/swipe-engine-research-2026-10-17.md) discusses Ortholinear, FUTO Swipe, KeyboardKit, and other candidates. None of those engines, dictionaries, models, or SDKs is integrated or redistributed. TabForge's decoder remains its own implementation. Their separate licenses must be reviewed before any future integration.
+The [swipe-engine research](docs/swipe-engine-research-2026-10-17.md) discusses Ortholinear, FUTO Swipe, KeyboardKit, and other candidates. None of those engines, models, or SDKs is integrated or redistributed; the FUTO swipe data above is used only to tune and test TabForge's own decoder. Their separate licenses must be reviewed before any future integration.

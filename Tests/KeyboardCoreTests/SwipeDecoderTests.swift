@@ -127,6 +127,130 @@ struct SwipeDecoderTests {
             centers: centers).first == "testing")
     }
 
+    @Test(arguments: geometries)
+    private func theWordBeforeSettlesAnAmbiguousSwipe(_ geometry: Geometry) throws {
+        let decoder = SwipeDecoder()
+        let pairs = try #require(WordPairModel.bundled())
+        // Each path runs halfway between two words' paths, so only the word before can settle it.
+        for (first, second, before, expected) in [
+            ("then", "than", "and", "then"), ("then", "than", "more", "than"),
+            ("in", "on", "interested", "in"), ("in", "on", "depends", "on")
+        ] {
+            let trace = Self.between(first, second, geometry: geometry)
+            let result = decoder.candidates(trace: trace, centers: geometry.centers, previous: before, pairs: pairs)
+            #expect(result.first == expected, "\(geometry): \(before) + \(first)/\(second) returned \(result)")
+            #expect(result.contains(first) && result.contains(second), "\(geometry): \(result)")
+        }
+    }
+
+    /// Real people's swipes rather than synthetic paths: 300 swipes from FUTO's public
+    /// dataset (MIT), none of which were used to tune the decoder. 2.0's decoder found
+    /// 231 first and 256 in its top three; see docs/swipe-accuracy.md.
+    @Test func realSwipesMeetMeasuredAccuracy() throws {
+        let swipes = try Self.realSwipes()
+        #expect(swipes.count == 300)
+        let decoder = SwipeDecoder()
+        let pairs = try #require(WordPairModel.bundled())
+        var plain = (first: 0, topThree: 0), context = (first: 0, topThree: 0)
+        for swipe in swipes {
+            let alone = decoder.candidates(trace: swipe.trace, centers: swipe.centers)
+            let withBefore = decoder.candidates(trace: swipe.trace, centers: swipe.centers, previous: swipe.previous, pairs: pairs)
+            if alone.first == swipe.word { plain.first += 1 }
+            if alone.contains(swipe.word) { plain.topThree += 1 }
+            if withBefore.first == swipe.word { context.first += 1 }
+            if withBefore.contains(swipe.word) { context.topThree += 1 }
+        }
+        // The reference measurement was 268 and 291 alone, 270 and 291 with the word before.
+        // The floors leave room for floating-point ties, not for a weaker decoder.
+        let detail = Comment(rawValue: "alone \(plain), with the word before \(context)")
+        #expect(plain.first >= 261, detail)
+        #expect(plain.topThree >= 285, detail)
+        #expect(context.first >= 263, detail)
+        #expect(context.topThree >= 285, detail)
+    }
+
+    @Test(arguments: geometries)
+    private func startsOffTheFirstKeyStillFindTheWord(_ geometry: Geometry) {
+        // A hurried thumb lands more than a key from the first letter. 2.0 returned
+        // words such as "afield", "veto" and "myriad" for these.
+        let centers = geometry.centers
+        let decoder = SwipeDecoder()
+        let pitch = centers["w"]!.x - centers["q"]!.x, row = centers["a"]!.y - centers["q"]!.y
+        for word in ["world", "hello", "keyboard", "people"] {
+            for (dx, dy) in [(-1.0, 0.8), (-1.2, 0.6), (0.9, 0.9)] {
+                let first = centers[word.first!]!
+                let trace = [SwipePoint(x: first.x + dx * pitch, y: first.y + dy * row)]
+                    + Self.trace(word, geometry: geometry, style: .exact)
+                let result = decoder.candidates(trace: trace, centers: centers)
+                #expect(result.first == word, "\(geometry), \(word) from (\(dx), \(dy)) returned \(result)")
+            }
+        }
+    }
+
+    /// A path halfway between two words' exact paths, both sampled evenly along their length.
+    private static func between(_ a: String, _ b: String, geometry: Geometry) -> [SwipePoint] {
+        let first = evenly(trace(a, geometry: geometry, style: .exact), count: 40)
+        let second = evenly(trace(b, geometry: geometry, style: .exact), count: 40)
+        return zip(first, second).map { interpolate($0, $1, fraction: 0.5) }
+    }
+
+    private static func evenly(_ points: [SwipePoint], count: Int) -> [SwipePoint] {
+        var distances = [0.0]
+        for (a, b) in zip(points, points.dropFirst()) { distances.append(distances.last! + hypot(b.x - a.x, b.y - a.y)) }
+        let length = distances.last!
+        var segment = 1
+        return (0..<count).map { index in
+            let target = length * Double(index) / Double(count - 1)
+            while segment < points.count - 1 && distances[segment] < target { segment += 1 }
+            let span = distances[segment] - distances[segment - 1]
+            return interpolate(points[segment - 1], points[segment], fraction: span > 0 ? (target - distances[segment - 1]) / span : 0)
+        }
+    }
+
+    private struct RealSwipe {
+        let word: String
+        let previous: String?
+        let trace: [SwipePoint]
+        let centers: [Character: SwipePoint]
+    }
+
+    /// Reads Fixtures/futo-swipes-300.tsv next to this file. It is not a test
+    /// resource: a resource bundle would replace the KeyboardCore `Bundle.module`
+    /// that other tests reach through `@testable import`. Coordinates there are
+    /// fractions of the collection canvas; they are scaled to its size in points here.
+    private static func realSwipes() throws -> [RealSwipe] {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/futo-swipes-300.tsv")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        func pair(_ text: Substring) throws -> (Double, Double) {
+            let parts = text.split(separator: ",")
+            return (try #require(Double(String(parts[0]))), try #require(Double(String(parts[1]))))
+        }
+        var layout: [Character: (Double, Double)] = [:]
+        var swipes: [RealSwipe] = []
+        for line in text.split(separator: "\n") {
+            if line.hasPrefix("# layout ") {
+                for entry in line.dropFirst("# layout ".count).split(separator: " ") {
+                    let parts = entry.split(separator: ":")
+                    layout[try #require(parts[0].first)] = try pair(parts[1])
+                }
+                continue
+            }
+            guard !line.hasPrefix("#") else { continue }
+            let fields = line.split(separator: "\t")
+            try #require(fields.count == 4 && layout.count == 26)
+            let (width, height) = try pair(fields[2])
+            let trace = try fields[3].split(separator: " ").map { point in
+                let (x, y) = try pair(point)
+                return SwipePoint(x: x * width, y: y * height)
+            }
+            swipes.append(RealSwipe(
+                word: String(fields[0]), previous: fields[1] == "-" ? nil : String(fields[1]), trace: trace,
+                centers: layout.mapValues { SwipePoint(x: $0.0 * width, y: $0.1 * height) }))
+        }
+        return swipes
+    }
+
     private static func trace(_ word: String, geometry: Geometry, style: TraceStyle) -> [SwipePoint] {
         let centers = geometry.centers
         let targets = word.compactMap { centers[$0] }

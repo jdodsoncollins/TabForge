@@ -7,6 +7,6 @@ let package = Package(
     products: [.library(name: "KeyboardCore", targets: ["KeyboardCore"])],
     targets: [
         .target(name: "KeyboardCore", resources: [.process("Resources")]),
-        .testTarget(name: "KeyboardCoreTests", dependencies: ["KeyboardCore"])
+        .testTarget(name: "KeyboardCoreTests", dependencies: ["KeyboardCore"], exclude: ["Fixtures"])
     ]
 )

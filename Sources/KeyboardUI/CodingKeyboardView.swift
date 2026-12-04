@@ -23,7 +23,6 @@ private enum BarEntry: Equatable {
     case addWord(String), revert(original: String)
     case snippetNext(SnippetHint), snippetDone
     case insertDictation, discardDictation
-    case finishListening(String), cancelListening
 }
 
 @MainActor
@@ -149,22 +148,30 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     }
     /// Called once the pending dictation was inserted or discarded.
     var onDictationResolved: (() -> Void)?
-    /// Set while the keyboard itself is listening (a Labs feature): a short
-    /// state such as "Listening". The bar then offers Done and Cancel.
-    var dictationStatus: String? {
+    /// Set while the keyboard itself is listening. The suggestion bar's place
+    /// then shows the listening strip: a live loudness line, Cancel and Insert.
+    var dictationPhase: DictationStrip.Phase? {
         didSet {
-            guard oldValue != dictationStatus else { return }
+            guard oldValue != dictationPhase else { return }
+            if let dictationPhase {
+                if oldValue == nil { dictationStrip.reset() }
+                dictationStrip.phase = dictationPhase
+            } else {
+                dictationStrip.reset()
+            }
+            guard (oldValue == nil) != (dictationPhase == nil) else { return }
             invalidateIntrinsicContentSize(); onHeightChange?(desiredHeight); setNeedsLayout()
             refreshContext()
         }
     }
-    /// Done (true) or Cancel (false) was chosen while listening.
+    /// Insert (true) or Cancel (false) was chosen while listening.
     var onDictationControl: ((Bool) -> Void)?
-    /// Whether dictation may record in the keyboard right now: the Labs
-    /// option, Full Access with its own switch, and enough free memory.
+    /// One loudness reading, 0 to 1, while listening. Drawn, never kept.
+    func dictationLevel(_ level: Float) { dictationStrip.push(level) }
+    /// Whether dictation may record in the keyboard right now: Full Access,
+    /// whose dictation switch starts on, and enough free memory.
     var canDictateInKeyboard: Bool {
-        !isPreview && preferences.settings.labs.contains(.keyboardDictation)
-            && capabilities.allows(.dictation, in: preferences.settings)
+        !isPreview && capabilities.allows(.dictation, in: preferences.settings)
             && MemoryBudget.allows(.dictation, reading: MemoryProbe.reading())
     }
     /// Places dictated text at the cursor.
@@ -210,6 +217,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     private var globePressHandledBySystem = false
     private var rows: [[KeyButton]] = []
     private let suggestionBar = SuggestionBar()
+    private let dictationStrip = DictationStrip()
     private var barEntries: [BarEntry] = []
     /// The style the current key grid was built for.
     private var builtStyle = KeyboardStyle.code
@@ -397,6 +405,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         suggestionBar.onHold = { [weak self] index in self?.selectBarEntry(index) }
         suggestionBar.dictateButton.addAction(UIAction { [weak self] _ in self?.startDictation() }, for: .touchUpInside)
         addSubview(suggestionBar)
+        dictationStrip.isHidden = true
+        dictationStrip.onCancel = { [weak self] in self?.onDictationControl?(false) }
+        dictationStrip.onFinish = { [weak self] in self?.onDictationControl?(true) }
+        addSubview(dictationStrip)
         gearButton.tintColor = .label
         gearButton.showsMenuAsPrimaryAction = true
         toolbar.addSubview(gearButton)
@@ -610,7 +622,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     }
     /// Whether the suggestion bar belongs in a full-height layout.
     private var wantsBar: Bool {
-        !isEditingSnippet && (activeStyle == .everyday || preferences.settings.suggestionBar || pendingDictation != nil || dictationStatus != nil)
+        !isEditingSnippet && (activeStyle == .everyday || preferences.settings.suggestionBar || pendingDictation != nil || dictationPhase != nil)
     }
     private var showsBar: Bool { wantsBar && !isCompactHeight }
     /// Height above the key rows in a full-height layout: the Code toolbar,
@@ -669,6 +681,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         engine.settings = isEditingSnippet ? snippetInputSettings : effectiveSettings
         if lastSettings?.theme != preferences.settings.theme { palette = .resolve(preferences.settings.theme) }
         suggestionBar.apply(palette)
+        dictationStrip.apply(palette)
         applyAppearance()
         applyBackground()
         for button in allToolbarButtons { button.tintColor = palette.text }
@@ -832,6 +845,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         key.addAction(UIAction { [weak self, weak key] _ in
             guard let self, let key else { return }
             self.suggestionBar.noteKeyTouch()
+            self.dictationStrip.noteKeyTouch()
             self.beginPress(key)
             self.playKeyFeedback()
             self.showPreview(for: key)
@@ -1316,13 +1330,17 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         let barHeight: CGFloat = showsBar ? SuggestionBar.height : 0
         let toolbarShown = !isCompactHeight && builtStyle == .code
         let chromeRect = CGRect(x: safeAreaInsets.left + 6, y: contentTop, width: bounds.width - safeAreaInsets.left - safeAreaInsets.right - 12, height: barHeight)
-        suggestionBar.isHidden = !showsBar
+        let dictating = dictationPhase != nil
+        // While listening, the strip takes the bar's place.
+        suggestionBar.isHidden = !showsBar || dictating
+        dictationStrip.isHidden = !dictating
         if showsBar {
             suggestionBar.frame = usableSegments(in: chromeRect).max(by: { $0.width < $1.width }) ?? chromeRect
             // Without the toolbar, the bar carries the gear and the Dictate key.
             suggestionBar.menuButton.isHidden = toolbarShown
             suggestionBar.dictateButton.isHidden = toolbarShown || isPreview
             suggestionBar.setNeedsLayout()
+            dictationStrip.frame = suggestionBar.frame
         }
         toolbar.frame = CGRect(x: chromeRect.minX, y: contentTop + barHeight, width: chromeRect.width, height: 44)
         toolbar.isHidden = !toolbarShown
@@ -1352,13 +1370,17 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             let row = CGRect(x: safeAreaInsets.left + 5, y: space.frame.minY, width: max(0, usableWidth - 10), height: space.frame.height)
             let width = min(row.width, max(space.frame.width, 240))
             statusLabel.frame = CGRect(x: min(max(row.minX, space.frame.midX - width / 2), row.maxX - width), y: row.minY, width: width, height: row.height)
+            // A short keyboard has no bar, so the listening strip covers the
+            // bottom row the same way while it lasts.
+            if dictating { dictationStrip.frame = statusLabel.frame }
         }
         var elements: [Any] = []
         if let snippetPanel { elements.append(snippetPanel) }
-        if showsBar { elements.append(suggestionBar) }
+        if dictating { elements.append(contentsOf: dictationStrip.controls) } else if showsBar { elements.append(suggestionBar) }
         if toolbarShown { elements.append(contentsOf: toolbarControls.filter { !$0.isHidden }) }
         elements.append(contentsOf: rows.flatMap { $0 }.filter { !$0.isHidden })
         accessibilityElements = elements
+        if dictating { bringSubviewToFront(dictationStrip) }
         if !statusLabel.isHidden { statusLabel.superview?.bringSubviewToFront(statusLabel) }
         swipeLayer.frame = bounds
     }
@@ -1734,8 +1756,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         }
         let settings = engine.settings
         var entries: [BarEntry] = []
-        if let status = dictationStatus {
-            entries = [.finishListening(status), .cancelListening]
+        if dictationPhase != nil {
+            // The listening strip covers the bar and offers Cancel and Insert.
+            entries = []
         } else if let hint = engine.snippetHint {
             entries = [.snippetNext(hint), .snippetDone]
         } else if pendingDictation != nil {
@@ -1796,10 +1819,6 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             return .init(title: "Insert dictation", spoken: "Insert the dictated text here", emphasized: true)
         case .discardDictation:
             return .init(title: "Discard", spoken: "Discard the dictated text")
-        case .finishListening(let status):
-            return .init(title: "● \(status) · Done", spoken: "\(status). Finish dictating and insert the text.", emphasized: true)
-        case .cancelListening:
-            return .init(title: "Cancel", spoken: "Stop dictating and discard it")
         }
     }
 
@@ -1829,10 +1848,6 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             resolvePendingDictation(insert: true)
         case .discardDictation:
             resolvePendingDictation(insert: false)
-        case .finishListening:
-            onDictationControl?(true)
-        case .cancelListening:
-            onDictationControl?(false)
         }
         playKeyFeedback()
         lastSpaceTime = .distantPast
@@ -2348,12 +2363,14 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         })
         var extras: [UIMenuElement] = [labs]
         if !isPreview {
-            // Granting Full Access turns nothing on: each feature has a switch here.
+            // Each feature has a switch here. Dictation starts on with Full
+            // Access; the others stay off until turned on.
             let features = FullAccessFeature.allCases.filter { $0 != .haptics }.map { feature in
                 let action = UIAction(title: feature.title, attributes: hasFullAccess ? [] : .disabled,
                                       state: capabilities.allows(feature, in: settings) ? .on : .off) { [weak self] _ in
                     guard let self, self.hasFullAccess else { return }
-                    self.preferences.settings.enabledFullAccessFeatures.formSymmetricDifference([feature])
+                    let wanted = self.preferences.settings.wantsFullAccessFeature(feature)
+                    self.preferences.settings.setWantsFullAccessFeature(feature, !wanted)
                     self.applySettings()
                 }
                 action.subtitle = hasFullAccess ? feature.access : "Needs Full Access, which is off."

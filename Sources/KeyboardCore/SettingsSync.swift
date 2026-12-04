@@ -195,9 +195,9 @@ struct SettingsStamp: Codable, Equatable, Sendable {
 enum SettingsFields {
     static let snippets = "snippets"
     /// Fields that describe one copy of the keyboard rather than the person's
-    /// preferences: tips this copy has shown, and Full Access opt-ins, which
-    /// only the keyboard where Full Access is granted can confirm.
-    static let localOnly: Set<String> = ["shownTips", "fullAccessOptIns"]
+    /// preferences: tips this copy has shown, and Full Access opt-ins and
+    /// opt-outs, which only the keyboard where Full Access is granted can confirm.
+    static let localOnly: Set<String> = ["shownTips", "fullAccessOptIns", "fullAccessOptOuts"]
 
     static func object(of settings: KeyboardSettings) -> [String: Any] {
         guard let data = try? JSONEncoder().encode(settings),

@@ -214,10 +214,13 @@ struct SwipeDecoderTests {
         let centers: [Character: SwipePoint]
     }
 
-    /// Reads Fixtures/futo-swipes-300.tsv. Coordinates there are fractions of the
-    /// collection canvas; they are scaled to its size in points here.
+    /// Reads Fixtures/futo-swipes-300.tsv next to this file. It is not a test
+    /// resource: a resource bundle would replace the KeyboardCore `Bundle.module`
+    /// that other tests reach through `@testable import`. Coordinates there are
+    /// fractions of the collection canvas; they are scaled to its size in points here.
     private static func realSwipes() throws -> [RealSwipe] {
-        let url = try #require(Bundle.module.url(forResource: "futo-swipes-300", withExtension: "tsv", subdirectory: "Fixtures"))
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/futo-swipes-300.tsv")
         let text = try String(contentsOf: url, encoding: .utf8)
         func pair(_ text: Substring) throws -> (Double, Double) {
             let parts = text.split(separator: ",")

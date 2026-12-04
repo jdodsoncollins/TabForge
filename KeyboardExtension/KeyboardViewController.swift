@@ -67,7 +67,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.onDictationResolved = { [weak self] in self?.finishDictation() }
         keyboard.onDictationControl = { [weak self] finish in
             guard let self else { return }
-            if finish { self.dictation?.finish() } else { self.stopKeyboardDictation() }
+            if finish { self.finishKeyboardDictation() } else { self.stopKeyboardDictation() }
         }
         keyboard.onWordsChanged = { [weak self] words in
             guard let self, self.hasFullAccess else { return }
@@ -81,6 +81,8 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.onSnippetEditingChanged = { [weak self] editing in
             guard let self else { return }
             if editing {
+                // A snippet draft is not the host's text: never dictate into it.
+                self.stopKeyboardDictation()
                 self.lexiconTask?.cancel()
                 self.lexiconTask = nil
             } else {
@@ -173,20 +175,26 @@ final class KeyboardViewController: UIInputViewController {
     /// Opens the app to record. The keyboard keeps only a request number, the
     /// time and which document asked, so the text can be placed on return.
     private func startDictation() {
+        // Pressing Dictate again while listening inserts, like the strip's check.
+        if dictation?.isActive == true { finishKeyboardDictation(); return }
         if keyboard.canDictateInKeyboard { startKeyboardDictation(); return }
         openAppToDictate()
     }
 
-    /// Labs: record in the keyboard. Any failure falls back to the app.
+    /// Records in the keyboard, showing the listening strip. Any failure
+    /// falls back to the app.
     private func startKeyboardDictation() {
         let recorder = dictation ?? KeyboardDictation()
         dictation = recorder
         let document = textDocumentProxy.documentIdentifier
-        recorder.onStarted = { [weak self] in self?.keyboard.dictationStatus = "Listening" }
-        recorder.onFinished = { [weak self] text in
+        recorder.onStarted = { [weak self] in self?.keyboard.dictationPhase = .listening }
+        recorder.onLevel = { [weak self] level in self?.keyboard.dictationLevel(level) }
+        recorder.onFinished = { [weak self] heard in
             guard let self else { return }
-            self.keyboard.dictationStatus = nil
-            guard !text.isEmpty else { self.keyboard.showStatus("Nothing was heard"); return }
+            self.keyboard.dictationPhase = nil
+            // The same replacements the app applies to dictated text.
+            let text = WordsFile.apply(self.preferences.settings.replacements, to: heard)
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self.keyboard.showStatus("Nothing was heard"); return }
             // Text goes straight in only where the dictation began.
             if document == self.textDocumentProxy.documentIdentifier {
                 self.keyboard.insertDictated(text)
@@ -196,18 +204,25 @@ final class KeyboardViewController: UIInputViewController {
         }
         recorder.onFailed = { [weak self] failure in
             guard let self else { return }
-            self.keyboard.dictationStatus = nil
+            self.keyboard.dictationPhase = nil
             self.keyboard.note(.dictationSkipped)
             self.keyboard.showStatus(failure.message + ". Opening TabForge to dictate instead.", seconds: 5)
             self.openAppToDictate()
         }
-        keyboard.dictationStatus = "Starting"
+        keyboard.dictationPhase = .starting
         recorder.start(in: view)
+    }
+
+    /// Stops listening and inserts what was heard once the recognizer is done.
+    private func finishKeyboardDictation() {
+        guard let dictation, dictation.isActive else { return }
+        keyboard.dictationPhase = .finishing
+        dictation.finish()
     }
 
     private func stopKeyboardDictation() {
         dictation?.cancel()
-        keyboard?.dictationStatus = nil
+        keyboard?.dictationPhase = nil
     }
 
     private func openAppToDictate() {

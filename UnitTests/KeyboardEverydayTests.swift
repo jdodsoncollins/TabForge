@@ -120,6 +120,31 @@ struct KeyboardEverydayTests {
         #expect(document.text == "note: " && keyboard.pendingDictation == nil)
     }
 
+    @Test func listeningShowsTheStripInTheBarsPlaceWithCancelAndInsert() throws {
+        let (keyboard, _, document) = make(text: "note: ")
+        var choices: [Bool] = []
+        keyboard.onDictationControl = { choices.append($0) }
+        let plain = keyboard.desiredHeight
+        keyboard.dictationPhase = .starting
+        relayout(keyboard)
+        let strip = try #require(find("keyboard.dictation", in: keyboard) as? DictationStrip)
+        #expect(!strip.isHidden && strip.bounds.height == SuggestionBar.height)
+        #expect(find("keyboard.suggestions", in: keyboard)?.isHidden != false)
+        #expect(keyboard.desiredHeight == plain + SuggestionBar.height)
+        strip.touchGuard = 0
+        keyboard.dictationPhase = .listening
+        for level: Float in [0.2, 0.8, 0.4, 0] { keyboard.dictationLevel(level) }
+        #expect(find("keyboard.dictation.level", in: keyboard)?.accessibilityValue == "Listening")
+        try #require(find("keyboard.dictation.done", in: keyboard) as? UIButton).sendActions(for: .touchUpInside)
+        try #require(find("keyboard.dictation.cancel", in: keyboard) as? UIButton).sendActions(for: .touchUpInside)
+        #expect(choices == [true, false])
+        keyboard.dictationPhase = .finishing
+        #expect((find("keyboard.dictation.done", in: keyboard) as? UIButton)?.isEnabled == false)
+        keyboard.dictationPhase = nil
+        relayout(keyboard)
+        #expect(strip.isHidden && keyboard.desiredHeight == plain && document.text == "note: ")
+    }
+
     @Test func fullAccessFeaturesStayOffUntilEachIsTurnedOn() {
         var settings = KeyboardSettings()
         let granted = KeyboardCapabilities(host: .keyboardExtension(hasFullAccess: true))

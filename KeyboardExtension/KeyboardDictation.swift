@@ -1,5 +1,6 @@
 import UIKit
 import WebKit
+import KeyboardCore
 @preconcurrency import Speech
 @preconcurrency import AVFoundation
 
@@ -40,6 +41,9 @@ final class KeyboardDictation: NSObject, WKNavigationDelegate, WKUIDelegate, WKS
     static let startupAllowance: Duration = .seconds(6)
 
     var onStarted: (() -> Void)?
+    /// How loud each short slice of sound was, 0 to 1, about 20 times a
+    /// second while listening. Only this number leaves the recorder.
+    var onLevel: ((Float) -> Void)?
     /// The finished text, once. Empty when nothing was heard.
     var onFinished: ((String) -> Void)?
     var onFailed: ((Failure) -> Void)?
@@ -189,11 +193,17 @@ final class KeyboardDictation: NSObject, WKNavigationDelegate, WKUIDelegate, WKS
         guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
               let target = buffer.floatChannelData?[0] else { return }
         buffer.frameLength = AVAudioFrameCount(count)
+        var squares: Float = 0
         data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
             let samples = raw.bindMemory(to: Int16.self)
-            for index in 0..<count { target[index] = Float(Int16(littleEndian: samples[index])) / 32_768 }
+            for index in 0..<count {
+                let value = Float(Int16(littleEndian: samples[index])) / 32_768
+                target[index] = value
+                squares += value * value
+            }
         }
         request.append(buffer)
+        onLevel?(DictationWaveform.level(rootMeanSquare: (squares / Float(count)).squareRoot()))
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -252,7 +262,7 @@ final class KeyboardDictation: NSObject, WKNavigationDelegate, WKUIDelegate, WKS
         ctx = new AudioContext();
         await ctx.resume();
         source = ctx.createMediaStreamSource(stream);
-        node = ctx.createScriptProcessor(4096, 1, 1);
+        node = ctx.createScriptProcessor(2048, 1, 1);
         node.onaudioprocess = (event) => {
           if (!running) return;
           const input = event.inputBuffer.getChannelData(0);

@@ -339,6 +339,7 @@ struct SmartInputInfoView: View {
             Section("Autocorrect prose") {
                 Text("Autocorrect is off by default. Enable it to check plain English words on device when you press Space. It weighs where you tapped and how common each word is, and leaves words already used in the surrounding text alone. Press Delete immediately after a correction to restore what you typed.")
                 Text("“Learn my tap positions” in the keyboard’s gear menu is a separate option, also off by default. When on, the keyboard keeps only the average offset of your taps on each letter key, on this device, to sharpen corrections. It never stores words or text, and turning it off erases what it learned.").foregroundStyle(.secondary)
+                Text("To see it working, open the gear in another app, then Editing preferences → Tap learning. It shows whether it is learning in the field you are typing in, how many words it has learned from since the keyboard opened, how many letters it has tuned and the habit it found, such as tapping a little low. “Forget what it learned” starts over without turning it off.").foregroundStyle(.secondary)
                 Text("Autocorrect follows the app’s text-field settings. It stays inactive when the app disables correction, in URL, email, and numeric fields, in Terminal and Remote desktop profiles, and in TabForge’s code playground.").foregroundStyle(.secondary)
             }
             Section("Voice to code") {
@@ -347,7 +348,7 @@ struct SmartInputInfoView: View {
                 Text("iOS’s own dictation key stays available wherever the host shows it. Dictating inside the keyboard itself is a Labs feature that needs Full Access and is not yet proven on every device.").foregroundStyle(.secondary)
             }
             Section("Suggestions & the Everyday style") {
-                Text("The Everyday style follows Apple’s rows and puts suggestions in a bar above the keys. Suggestions come from bundled word lists and from the word before the cursor, worked out on this device. Nothing you type is stored or used to learn from.")
+                Text("The Everyday style follows Apple’s rows and puts suggestions in a bar above the keys. Suggestions come from bundled word lists, the text near the cursor and the words you add, worked out on this device. Nothing you type is stored or used to learn from; to keep a word, add it with + in the bar.")
                 Text("Hold the space bar still, then move, to steer the cursor like a trackpad. Pull down on a letter to run its shortcut. Type arithmetic such as 0x1F + 2 and the bar offers the result.").foregroundStyle(.secondary)
             }
             Section("Swipe typing · beta") {

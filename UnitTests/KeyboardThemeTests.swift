@@ -315,8 +315,13 @@ struct KeyboardThemeTests {
         #expect(alpha(keyboard.backgroundColor) == 1)
         let input = UIInputView(frame: CGRect(x: 0, y: 0, width: 390, height: 300), inputViewStyle: .keyboard)
         input.addSubview(keyboard)
-        // Inside a keyboard input view, iOS Standard lets the system material show.
-        #expect(alpha(keyboard.backgroundColor) == (palette.matchesSystem ? 0 : 1))
+        // Inside a keyboard input view, iOS Standard lets the system material
+        // show, with a fill too faint to see so taps between keys still land.
+        if palette.matchesSystem {
+            #expect(alpha(keyboard.backgroundColor) > 0 && alpha(keyboard.backgroundColor) <= 0.01)
+        } else {
+            #expect(alpha(keyboard.backgroundColor) == 1)
+        }
         #expect(keyboard.isOpaque == !palette.matchesSystem)
         keyboard.removeFromSuperview()
         #expect(alpha(keyboard.backgroundColor) == 1)

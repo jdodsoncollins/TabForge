@@ -145,16 +145,30 @@ struct KeyboardEverydayTests {
         #expect(strip.isHidden && keyboard.desiredHeight == plain && document.text == "note: ")
     }
 
-    @Test func fullAccessFeaturesStayOffUntilEachIsTurnedOn() {
+    @Test func fullAccessFeaturesStayOffUntilEachIsTurnedOnExceptDictation() {
         var settings = KeyboardSettings()
         let granted = KeyboardCapabilities(host: .keyboardExtension(hasFullAccess: true))
         let denied = KeyboardCapabilities(host: .keyboardExtension(hasFullAccess: false))
         for feature in FullAccessFeature.allCases {
-            #expect(!granted.allows(feature, in: settings) && !denied.allows(feature, in: settings))
+            #expect(granted.allows(feature, in: settings) == (feature == .dictation) && !denied.allows(feature, in: settings))
         }
         settings.enabledFullAccessFeatures = [.pasteKey]
+        settings.setWantsFullAccessFeature(.dictation, false)
         #expect(granted.allows(.pasteKey, in: settings) && !granted.allows(.dictation, in: settings))
         #expect(!denied.allows(.pasteKey, in: settings))
+    }
+
+    @Test func dictationRecordsInTheKeyboardOnlyWithFullAccessAndItsSwitch() {
+        let (keyboard, store, _) = make()
+        #expect(!keyboard.canDictateInKeyboard)
+        keyboard.hasFullAccess = true
+        // Unless memory is short, granting Full Access is enough.
+        #expect(keyboard.canDictateInKeyboard == MemoryBudget.allows(.dictation, reading: MemoryProbe.reading()))
+        store.settings.setWantsFullAccessFeature(.dictation, false)
+        #expect(!keyboard.canDictateInKeyboard)
+        store.settings.setWantsFullAccessFeature(.dictation, true)
+        keyboard.isPreview = true
+        #expect(!keyboard.canDictateInKeyboard)
     }
 
     @Test func dictatedTextIsHandedOverOnceAndExpires() throws {

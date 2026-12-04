@@ -31,7 +31,7 @@ final class KeyboardViewController: UIInputViewController {
         inputView?.allowsSelfSizing = true
         inputView?.autoresizingMask = [.flexibleWidth]
         // Leave the system-provided dictation key enabled. TabForge's own
-        // Dictate key hands off to the app, where recording is permitted.
+        // Dictate key records here with Full Access, or hands off to the app.
         hasDictationKey = false
         primaryLanguage = "en-US"
         // Reads, and never writes, the settings the companion app shares.
@@ -172,8 +172,10 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    /// Opens the app to record. The keyboard keeps only a request number, the
-    /// time and which document asked, so the text can be placed on return.
+    /// Records in the keyboard when Full Access allows it, and otherwise opens
+    /// the app to record. For the app, the keyboard keeps only a request
+    /// number, the time and which document asked, so the text can be placed
+    /// on return.
     private func startDictation() {
         // Pressing Dictate again while listening inserts, like the strip's check.
         if dictation?.isActive == true { finishKeyboardDictation(); return }

@@ -4,8 +4,8 @@ import KeyboardCore
 @preconcurrency import Speech
 @preconcurrency import AVFoundation
 
-/// Dictation inside the keyboard. A Labs feature that also needs Full Access
-/// and the person's own switch, and that is skipped when memory is short.
+/// Dictation inside the keyboard. Needs Full Access; its switch starts on and
+/// the person can turn it off. Skipped when memory is short.
 ///
 /// iOS does not let a keyboard extension record with AVAudioEngine even with
 /// Full Access, so the audio comes from a small hidden web page that asks

@@ -174,6 +174,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 - **The `hex.words` file format.** TabForge reads and writes words files in the format Hex publishes in `docs/specs/hex-words.md`, so one list can serve both apps. `Sources/KeyboardCore/WordsFile.swift` is TabForge's own implementation of that description; no Hex reader or writer code is included. See [the words file notes](docs/words-file.md). The app declares Hex's `anomaly.hex.words` file type as an imported type, which is how iOS expects an app to refer to a type another app owns.
 - **Opening the containing app from the keyboard.** `KeyboardExtension/ContainingAppOpener.swift` is adapted from Hex's `ios/HEXKeyboard/ContainingAppOpener.swift`.
 - **Microphone capture through a hidden web view.** The capture approach in `KeyboardExtension/KeyboardDictation.swift` (a hidden `WKWebView`, `getUserMedia`, and a script processor that posts PCM samples) is adapted from Hex's `ios/HEXKeyboard/KeyboardWebCapture.swift`. Recognition in TabForge uses Apple's on-device speech recognizer; no Hex speech model or model code is included.
+- **The listening strip's layout.** Showing a waveform above the keys while dictating, with a button to cancel and one to insert, follows how Hex's keyboard looks. `Sources/KeyboardUI/DictationStrip.swift` and `Sources/KeyboardCore/DictationWaveform.swift` are TabForge's own code; no Hex view code is included.
 
 Each adapted file carries the same credit in its header.
 

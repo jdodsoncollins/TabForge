@@ -147,7 +147,7 @@ struct SettingsView: View {
                 )
                 .accessibilityIdentifier("settings.attribution.hex")
                 AttributionLink(
-                    title: "WebKit", detail: "Apple’s web view, used only to reach the microphone for dictation inside the keyboard (Labs). It loads nothing from the internet.",
+                    title: "WebKit", detail: "Apple’s web view, used only to reach the microphone for dictation inside the keyboard, with Full Access. It loads nothing from the internet.",
                     symbol: "safari", destination: URL(string: "https://developer.apple.com/documentation/webkit")!
                 )
                 .accessibilityIdentifier("settings.attribution.webkit")
@@ -343,8 +343,8 @@ struct SmartInputInfoView: View {
             }
             Section("Voice to code") {
                 Text("Use the microphone in the playground to dictate on device, review the result, and insert it at the cursor. Spoken punctuation such as ‘open brace’, ‘new line’, and ‘tab’ can be converted into code symbols.")
-                Text("The Dictate key on the keyboard opens this app to record, because iOS doesn’t let a keyboard record without Full Access. You review the text, send it, and go back to where you were typing, where the keyboard inserts it once. The keyboard accepts the text within five minutes; after that it is ignored and deleted the next time this app opens.").foregroundStyle(.secondary)
-                Text("iOS’s own dictation key stays available wherever the host shows it. Dictating inside the keyboard itself is a Labs feature that needs Full Access and is not yet proven on every device.").foregroundStyle(.secondary)
+                Text("Without Full Access, the keyboard’s Dictate key opens this app to record, because iOS doesn’t let a keyboard record without it. You review the text, send it, and go back to where you were typing, where the keyboard inserts it once. The keyboard accepts the text within five minutes; after that it is ignored and deleted the next time this app opens.").foregroundStyle(.secondary)
+                Text("iOS’s own dictation key stays available wherever the host shows it. With Full Access, the keyboard’s Dictate key records right in the keyboard instead of opening this app. That uses behavior Apple does not document, so if it fails the key opens this app.").foregroundStyle(.secondary)
             }
             Section("Suggestions & the Everyday style") {
                 Text("The Everyday style follows Apple’s rows and puts suggestions in a bar above the keys. Suggestions come from bundled word lists and from the word before the cursor, worked out on this device. Nothing you type is stored or used to learn from.")

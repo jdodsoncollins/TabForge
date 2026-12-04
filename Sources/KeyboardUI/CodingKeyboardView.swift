@@ -168,11 +168,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     var onDictationControl: ((Bool) -> Void)?
     /// One loudness reading, 0 to 1, while listening. Drawn, never kept.
     func dictationLevel(_ level: Float) { dictationStrip.push(level) }
-    /// Whether dictation may record in the keyboard right now: the Labs
-    /// option, Full Access with its own switch, and enough free memory.
+    /// Whether dictation may record in the keyboard right now: Full Access,
+    /// whose dictation switch starts on, and enough free memory.
     var canDictateInKeyboard: Bool {
-        !isPreview && preferences.settings.labs.contains(.keyboardDictation)
-            && capabilities.allows(.dictation, in: preferences.settings)
+        !isPreview && capabilities.allows(.dictation, in: preferences.settings)
             && MemoryBudget.allows(.dictation, reading: MemoryProbe.reading())
     }
     /// Places dictated text at the cursor.
@@ -2328,12 +2327,14 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         })
         var extras: [UIMenuElement] = [labs]
         if !isPreview {
-            // Granting Full Access turns nothing on: each feature has a switch here.
+            // Each feature has a switch here. Dictation starts on with Full
+            // Access; the others stay off until turned on.
             let features = FullAccessFeature.allCases.filter { $0 != .haptics }.map { feature in
                 let action = UIAction(title: feature.title, attributes: hasFullAccess ? [] : .disabled,
                                       state: capabilities.allows(feature, in: settings) ? .on : .off) { [weak self] _ in
                     guard let self, self.hasFullAccess else { return }
-                    self.preferences.settings.enabledFullAccessFeatures.formSymmetricDifference([feature])
+                    let wanted = self.preferences.settings.wantsFullAccessFeature(feature)
+                    self.preferences.settings.setWantsFullAccessFeature(feature, !wanted)
                     self.applySettings()
                 }
                 action.subtitle = hasFullAccess ? feature.access : "Needs Full Access, which is off."

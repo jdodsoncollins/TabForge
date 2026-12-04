@@ -3,10 +3,12 @@ import Foundation
 /// A feature that iOS allows a keyboard extension only with Full Access.
 ///
 /// TabForge asks for Full Access as an option and works fully without it.
-/// Granting it turns nothing on: each feature stays off until the person
-/// turns it on in the keyboard (see
-/// `KeyboardSettings.enabledFullAccessFeatures`). Even with Full Access the
-/// keyboard makes no network requests.
+/// Each feature has its own switch in the keyboard. Most stay off until the
+/// person turns them on (`KeyboardSettings.enabledFullAccessFeatures`).
+/// Dictation in the keyboard is the exception: it is what people allow Full
+/// Access for, so it works as soon as Full Access is granted, until turned
+/// off (`startsOn`). Even with Full Access the keyboard makes no network
+/// requests.
 public enum FullAccessFeature: String, CaseIterable, Sendable {
     /// Taptic feedback on key presses. Without Full Access iOS keeps a
     /// keyboard from vibrating, so TabForge plays the system key click instead.
@@ -15,7 +17,7 @@ public enum FullAccessFeature: String, CaseIterable, Sendable {
     case pasteKey
     /// Copies words added in the keyboard to the companion app's list.
     case saveWords
-    /// Records speech in the keyboard itself. Also a Labs feature.
+    /// Records speech in the keyboard itself, showing a listening strip.
     case dictation
 
     public var title: String {
@@ -32,9 +34,13 @@ public enum FullAccessFeature: String, CaseIterable, Sendable {
         case .haptics: "iOS lets a keyboard vibrate only with Full Access. Key click sounds work without it."
         case .pasteKey: "Reads the clipboard only at the moment you press Paste, and inserts its text. Nothing is kept."
         case .saveWords: "Words you add from the suggestion bar are written to the file TabForge shares with its app, so they appear in the app’s list. Without this they stay in the keyboard."
-        case .dictation: "Uses the microphone in the keyboard with on-device recognition. Without this, the Dictate key opens the TabForge app to record."
+        case .dictation: "On when Full Access is on. The Dictate key records right in the keyboard with on-device recognition and shows a live line while it listens. Turn it off to have Dictate open the TabForge app instead."
         }
     }
+
+    /// Whether the feature works as soon as Full Access is granted, until the
+    /// person turns it off. Every other feature waits to be turned on.
+    public var startsOn: Bool { self == .dictation }
 
     /// What the feature touches, shown beside its switch.
     public var access: String {
@@ -83,7 +89,7 @@ public struct KeyboardCapabilities: Equatable, Sendable {
             case .pasteKey, .saveWords, .dictation: false
             }
         case .keyboardExtension(let granted):
-            granted && settings.enabledFullAccessFeatures.contains(feature)
+            granted && settings.wantsFullAccessFeature(feature)
         }
     }
 }

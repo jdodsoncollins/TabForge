@@ -140,12 +140,14 @@ struct SettingsSyncTests {
         let app = changed(SettingsRecord(), at: 200) {
             $0.tipsShown = 3
             $0.enabledFullAccessFeatures = [.haptics]
+            $0.disabledFullAccessFeatures = [.dictation]
         }
         var keyboard = SettingsRecord()
         let adopted = try keyboard.merge(roundTrip(app), at: time(300))
         #expect(!adopted)
         #expect(keyboard.settings.tipsShown == 0)
         #expect(keyboard.settings.enabledFullAccessFeatures.isEmpty)
+        #expect(keyboard.settings.disabledFullAccessFeatures.isEmpty)
     }
 
     @Test func unknownFieldsFromANewerVersionAreIgnored() throws {
@@ -208,10 +210,12 @@ struct SettingsSyncTests {
 struct KeyboardCapabilitiesTests {
     /// 2.0 asks for Full Access as an option. The hosted tests check that the
     /// keyboard's Info.plist says the same.
-    @Test func fullAccessIsRequestedButEveryFeatureStartsOff() {
+    @Test func fullAccessIsRequestedAndOnlyDictationStartsOn() {
         #expect(KeyboardCapabilities.requestsFullAccess)
         #expect(KeyboardSettings().enabledFullAccessFeatures.isEmpty)
-        #expect(SettingsFields.localOnly.contains("fullAccessOptIns"))
+        #expect(KeyboardSettings().disabledFullAccessFeatures.isEmpty)
+        #expect(FullAccessFeature.allCases.filter(\.startsOn) == [.dictation])
+        #expect(SettingsFields.localOnly.isSuperset(of: ["fullAccessOptIns", "fullAccessOptOuts"]))
         for feature in FullAccessFeature.allCases {
             #expect(!feature.title.isEmpty && !feature.detail.isEmpty && feature.access.hasPrefix("Uses: "))
         }
@@ -224,7 +228,7 @@ struct KeyboardCapabilitiesTests {
         let granted = KeyboardCapabilities(host: .keyboardExtension(hasFullAccess: true))
         let denied = KeyboardCapabilities(host: .keyboardExtension(hasFullAccess: false))
         for feature in FullAccessFeature.allCases {
-            #expect(!granted.allows(feature, in: settings))
+            #expect(granted.allows(feature, in: settings) == feature.startsOn)
             #expect(!denied.allows(feature, in: settings))
         }
         settings.enabledFullAccessFeatures = [.haptics]
@@ -236,7 +240,33 @@ struct KeyboardCapabilitiesTests {
         #expect(restored.enabledFullAccessFeatures == [.haptics])
         settings.enabledFullAccessFeatures = []
         let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
-        #expect(object["fullAccessOptIns"] == nil)
+        #expect(object["fullAccessOptIns"] == nil && object["fullAccessOptOuts"] == nil)
+    }
+
+    @Test func dictationInTheKeyboardStartsOnWithFullAccessUntilTurnedOff() throws {
+        var settings = KeyboardSettings()
+        let granted = KeyboardCapabilities(host: .keyboardExtension(hasFullAccess: true))
+        let denied = KeyboardCapabilities(host: .keyboardExtension(hasFullAccess: false))
+        #expect(settings.wantsFullAccessFeature(.dictation) && granted.allows(.dictation, in: settings))
+        #expect(!denied.allows(.dictation, in: settings))
+        #expect(!KeyboardCapabilities(host: .companionApp).allows(.dictation, in: settings))
+        // A dictation opt-in saved by 2.0.0 (23) is neither needed nor kept.
+        settings.enabledFullAccessFeatures = [.dictation, .pasteKey]
+        #expect(settings.enabledFullAccessFeatures == [.pasteKey])
+
+        settings.setWantsFullAccessFeature(.dictation, false)
+        #expect(!granted.allows(.dictation, in: settings) && settings.disabledFullAccessFeatures == [.dictation])
+        #expect(granted.allows(.pasteKey, in: settings))
+        let restored = try JSONDecoder().decode(KeyboardSettings.self, from: JSONEncoder().encode(settings))
+        #expect(!granted.allows(.dictation, in: restored))
+        settings.setWantsFullAccessFeature(.dictation, true)
+        settings.setWantsFullAccessFeature(.pasteKey, false)
+        #expect(granted.allows(.dictation, in: settings) && !granted.allows(.pasteKey, in: settings))
+        let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
+        #expect(object["fullAccessOptIns"] == nil && object["fullAccessOptOuts"] == nil)
+        // Turning features that start off on or off never touches the opt-outs.
+        settings.setWantsFullAccessFeature(.haptics, true)
+        #expect(settings.disabledFullAccessFeatures.isEmpty && settings.enabledFullAccessFeatures == [.haptics])
     }
 
     @Test func companionPreviewsFollowTheirOwnSetting() {

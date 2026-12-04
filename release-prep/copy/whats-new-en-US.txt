@@ -1,3 +1,9 @@
-The TabForge app now sets up your keyboard. Settings, themes and snippets you change in the app's Playground, Layouts and Themes reach the keyboard the next time it opens in another app. Changes you make from the keyboard's gear menu stay in the keyboard, and for each setting the newer change wins. Everything stays on your device, and TabForge still doesn't ask for Full Access.
+TabForge 2.0 adds an Everyday keyboard style for messages and notes, with long-press accents, an optional number row and a suggestion bar. The bar, which you can add to the Code style too, offers next words, takes back a correction in one tap, and answers arithmetic as you type, in decimal, hex and binary.
 
-Haptic feedback now shows that it needs Full Access, which iOS requires before a keyboard can vibrate. Key click sounds work as before.
+For code: pull down on a letter to run a shortcut, hold the space bar still to move the cursor, use snippets with tab stops, and keep your own word list with programming terms built in. Lists import and export as .hexwords files. Emoji shortcodes and other experiments are under Labs, off until you turn them on.
+
+Dictate: the mic key opens the TabForge app, which records with on-device recognition. Review the text, send it to the keyboard, and it is inserted when you go back.
+
+Full Access is now optional, and the keyboard works without it. If you allow it, haptic feedback, a Paste key, saving words you add in the keyboard to the app, and experimental dictation inside the keyboard each have their own switch, all off until you turn them on. The keyboard still makes no network requests, and nothing you type leaves your device.
+
+The app has new screens for typing options, your words, pull-down shortcuts, Labs, Full Access and device checks.

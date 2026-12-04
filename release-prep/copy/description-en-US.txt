@@ -1,36 +1,36 @@
-TabForge is an open-source programming keyboard for iPhone and iPad. Write code, scripts and terminal commands with punctuation and editing controls beside the letter keys.
-
-Indent a line, move the cursor or insert a saved snippet. The keyboard's gear menu gives you access to settings and code tools in the app you're typing in.
+TabForge is an open-source keyboard for iPhone and iPad. Write code, scripts and terminal commands with punctuation and editing controls beside the letter keys, or switch to the Everyday style for messages and notes.
 
 Programming keys
 - Type braces, square brackets, angle brackets, parentheses and full ASCII punctuation.
 - Choose Tab, two spaces or four spaces, with indent, outdent and automatic newline indentation.
 - Use arrows, Escape and Control, Option and Command keys. Their behavior depends on the input profile and host app.
 - Hold a key for its digit or related operators, and choose which keys the toolbar shows.
-- Save snippets for commands, operators and repeated text.
+- Pull down on a letter to run its shortcut, such as line start, delete word or change case. In Terminal it sends Control with that letter. You can change each one.
+- Save snippets with tab stops for commands, operators and repeated text.
 - Get language suggestions for Swift, Python, JavaScript, TypeScript, Shell and JSON.
 
-Layouts for your screen
-Phone layouts keep familiar letter keys with coding controls close by. Compact landscape layouts leave more room for the app above the keyboard. Larger iPad and supported Duo layouts show more controls. Choose your key size and keyboard height, follow iOS light and dark appearance, or select a code palette.
+Everyday typing and the suggestion bar
+The Everyday style follows Apple's familiar rows, with long-press accents and an optional number row. Its suggestion bar, which you can also add to the Code style, offers completions and next words that take the previous word into account, takes back a correction in one tap, and answers arithmetic as you type, in decimal, hex and binary. Hold the space bar still to use it as a trackpad. Add words to your own list from the bar. A starter list of programming terms is built in, and lists can be imported and exported as .hexwords files.
 
-Editing and input profiles
-Use Code editor for pairing and indentation, Terminal · ANSI for supported control text, or Remote desktop for literal input. Terminal and remote behavior depends on the client: a keyboard extension inserts text and cannot send arbitrary hardware-key events. Line edits need enough context from the host app to verify the change.
+Dictation
+The Dictate key opens the TabForge app, which records with on-device recognition. Review the text, send it to the keyboard, and it is inserted when you return to the app you were in. It needs microphone and Speech permission and on-device English recognition, with no cloud fallback. If iOS or the app you're in won't let the keyboard open TabForge, the key says so, and you can still dictate in the app and copy the text.
 
-Optional English prose autocorrect runs on the device in eligible text fields. Apple's spelling service finds misspellings, and TabForge picks the replacement from a bundled word list and the words around the cursor, weighing where you tapped. It is off by default, skips code-like input and stays inactive in Terminal, Remote desktop and the code playground. Space applies a correction; immediate Delete restores your spelling. An optional Learn my tap positions setting keeps average tap offsets for each key on this device to sharpen corrections. Turning it off erases them.
+Layouts and profiles
+Compact landscape layouts leave more room for your app, and larger iPad and supported Duo layouts show more controls. Choose key size and height, follow iOS light and dark appearance, or pick a code palette. Use Code editor for pairing and indentation, Terminal · ANSI for supported control text, or Remote desktop for literal input. A keyboard extension inserts text; it cannot send hardware key events.
 
-The companion playground
-Edit text with syntax highlighting, line numbers, undo and a share action. The playground does not run code. Its keyboard, layout and theme screens change the installed keyboard's settings and snippets.
+Optional autocorrect and swipe
+English prose autocorrect runs on the device in eligible text fields, weighing where you tapped. It is off by default and stays inactive for code-like input, in Terminal and in Remote desktop. Immediate Delete restores your spelling. Swipe typing works offline, is off by default and is still experimental.
 
-Voice to code lets you dictate, review spoken punctuation and insert the result. It requires microphone and Speech permission plus available on-device English recognition. Voice input runs in the companion app; iOS controls system Dictation availability.
+The companion app
+Edit text in a playground with syntax highlighting, line numbers and undo; it does not run code. The app's screens set up the installed keyboard: style, typing options, your words, pull-down shortcuts, themes, snippets and Labs. Voice to code turns spoken punctuation into code you review before inserting.
 
-Optional swipe typing uses a bundled English word list with word frequencies, programming words and names from the text around the cursor, with alternatives in the gear menu. It works offline, is off by default and remains experimental. Tap typing works better for some identifiers.
+Full Access is optional
+The keyboard works without Full Access. If you allow it, nothing turns on by itself: haptic feedback, a Paste key, saving words added in the keyboard to the app, and experimental dictation inside the keyboard each have their own switch. The keyboard makes no network requests either way.
+
+Open source and private
+TabForge is MIT licensed. The keyboard does not log or transmit keystrokes, and there are no ads, analytics or accounts. Settings, snippets and word lists stay on your device. Apps you type into, Apple system services and destinations you share to have their own data practices.
 
 Optional support
-TabForge is free. If you would like to support its development, the companion app's Tip Jar offers optional one-time purchases through Apple. Tips unlock no features and are not subscriptions.
-
-Open source and privacy
-TabForge is MIT licensed, with source and privacy details linked in the companion app. The keyboard does not log or transmit keystrokes. There are no ads, analytics or accounts.
-
-Keyboard preferences and custom snippets can be set from the keyboard's gear menu or in the companion app. The app's changes go in a container the keyboard can only read; changes made in the keyboard and optional tap learning stay in its own container. Full Access is not requested. The companion playground saves its draft separately. Apps you type into, Apple system services, device backups and destinations you choose when sharing have their own data practices.
+TabForge is free. The app's Tip Jar offers optional one-time tips through Apple; they unlock nothing and are not subscriptions.
 
 Requires iOS or iPadOS 27.0 or later. Duo-specific layouts require 27.1. iOS uses its system keyboard in secure and phone fields, and some apps decline third-party keyboards.

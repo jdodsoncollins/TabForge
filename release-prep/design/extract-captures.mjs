@@ -31,7 +31,7 @@ const manifestFile = path.join(rawRoot, 'manifest.json');
 const sourceResult = argument('--source-result');
 const reuseFamilies = (argument('--reuse-for', '')).split(',').filter(Boolean);
 if (reuseFamilies.some(id => !supported.has(id) || id === family)) throw new Error('Invalid --reuse-for family.');
-const captureNames = ['standard', 'dark', 'darcula', 'terminal', 'settings', 'compact'];
+const captureNames = ['standard', 'dark', 'darcula', 'terminal', 'settings', 'compact', 'everyday', 'calculator', 'fullaccess'];
 const requestedCaptures = argument('--captures', captureNames.join(',')).split(',').filter(Boolean);
 if (!requestedCaptures.length || requestedCaptures.some(name => !captureNames.includes(name))) throw new Error('Invalid --captures name.');
 const allFiles = [];
@@ -186,7 +186,9 @@ for (const name of requestedCaptures) {
     // but does not export their frames. Keep the complete real screen until
     // a reviewer supplies a measured, tighter settings detail crop.
     entry.detail = { x: 0, y: 0, width: pixels.width, height: pixels.height };
-    entry.cropReview = 'Use the full native Settings capture for complete device context. The capture test verifies complete source/privacy/security rows; review final legibility.';
+    entry.cropReview = name === 'fullaccess'
+      ? 'Use the full native Full Access capture for complete device context. The capture test verifies the complete feature rows; review final legibility.'
+      : 'Use the full native Settings capture for complete device context. The capture test verifies complete source/privacy/security rows; review final legibility.';
   }
   const override = overrides[name];
   if (override) {

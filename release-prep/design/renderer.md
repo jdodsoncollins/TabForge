@@ -1,10 +1,38 @@
 # Screenshot renderer
 
-TabForge 1.1.1 uses `render-store-screenshots.mjs`: one plain background, a large centered headline and subtitle, and one large genuine capture per image, with no breadcrumb label or footer. Phone and iPad images use native captures in the installed Simulator chrome, or crops of the captured keyboard for the light/dark comparison. The closed Duo images place new native captures inside the actual closed Device Hub chassis, using a display outline measured row by row from that frame; the open and tabletop images are the actual 1.1.0 Device Hub captures. It writes `store/en-US/<slot>/` under `--output-root` and a `store/render-receipt.json` with each image's sources.
+TabForge 1.1.1 introduced `render-store-screenshots.mjs`: one plain background, a large centered headline and subtitle, and one large genuine capture per image, with no breadcrumb label or footer. Phone and iPad images use native captures in the installed Simulator chrome, or crops of the captured keyboard for the light/dark comparison. The closed Duo images place new native captures inside the actual closed Device Hub chassis, using a display outline measured row by row from that frame. It writes `store/en-US/<slot>/` under `--output-root` and a `store/render-receipt.json` with each image's sources and copy. A complete render (no `--family`, `--slide` or `--preview`) first removes `store/en-US/`, so an image from an older slide list cannot be uploaded by mistake.
 
 ```sh
-node release-prep/design/render-store-screenshots.mjs --output-root artifacts/screens-1.1.1/out
+node release-prep/design/render-store-screenshots.mjs --output-root artifacts/screens-2.0.0/out
 ```
+
+## 2.0.0 slides
+
+Phones and iPads have seven images; `iphone-large` and `ipad-13` reuse the `iphone-medium` and `ipad-11` captures, scaled.
+
+1. `standard`: A keyboard for writing code.
+2. `everyday`: Everyday typing, too. The Everyday style with real word suggestions for a partly typed word.
+3. `calculator`: Math in the suggestion bar. The Code style with the suggestion bar on, after typing `let mask = 0x1F + 0b10`; the bar offers 33, 0x21 and 0b100001.
+4. `terminal`: Keep terminal controls close.
+5. `standard` and `dark` keyboard crops: At home in light and dark.
+6. `compact`: Make room for your work.
+7. `fullaccess`: Private by design. The companion's Full Access screen with every optional feature on screen.
+
+The Duo has one `APP_IPHONE_DUO` slot. Its slides are listed in upload order in `duoSlides`, and files are numbered from that order: closed standard, closed everyday, closed calculator, closed terminal, the light/dark cards, closed Full Access. `HUB_POSES` adds the open and tabletop Device Hub captures after the first image. They are TabForge 1.1.0 captures with the earlier opaque key style, so 2.0.0 leaves them out; turn it on only with Device Hub captures that match the shipping keyboard.
+
+## 2.0.0 captures
+
+`AppStoreCaptureTests` takes `TABFORGE_STORE_SHOTS_MODE` as one mode or several separated by commas, each captured from a fresh launch: `standard`, `dark`, `darcula`, `terminal`, `settings`, `compact`, `everyday`, `calculator` and `fullaccess`. Without a mode it runs the original 1.1.1 sequence. The iOS Standard theme follows the device appearance, so run the light modes with the simulator light and the dark ones with it dark:
+
+```sh
+xcrun simctl ui <udid> appearance light   # standard,everyday,compact
+xcrun simctl ui <udid> appearance dark    # dark,darcula,terminal,calculator,fullaccess,settings
+TEST_RUNNER_TABFORGE_STORE_SHOTS=1 TEST_RUNNER_TABFORGE_STORE_SHOTS_MODE=standard,everyday,compact \
+  xcodebuild test-without-building -xctestrun <products>/ScriptKeyboard_*.xctestrun -destination id=<udid> \
+  -only-testing:ScriptKeyboardUITests/AppStoreCaptureTests/testCaptureAppStoreScreenshots -resultBundlePath <result>
+```
+
+The Everyday and calculator modes type with taps on the keyboard's own keys, switching pages and Shift as a person would, and wait for the real suggestion-bar entries before capturing. The calculator mode turns on “Suggestion bar in the Code style” in the app's Typing & suggestions settings before the Playground keyboard appears: on an iPad Pro 11-inch (M5) with iOS 27.2, turning it on from the gear while the keyboard was showing stopped the app responding, with the main thread in `CodingKeyboardView` layout. The Full Access mode opens the screen from Settings; where the page does not fit, it scrolls with one slow, held stroke so the feature rows are complete on screen. The closed Duo is too short for all four: the test requires the first three in full there, and the dictation row shows only in part. Export each result's attachments with `xcresulttool export attachments` and pass the names to `extract-captures.mjs --captures`.
 
 The rest of this page describes the earlier framed renderer.
 

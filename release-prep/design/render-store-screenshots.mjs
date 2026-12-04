@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * App Store screenshots, second design (TabForge 1.1.1).
+ * App Store screenshots, second design (TabForge 1.1.1, slides updated for 2.0.0).
  *
  * One plain background, a large centered headline and subtitle, and one large
  * genuine capture per image: a native capture inside the installed Simulator's
  * own chrome, or a crop of the captured keyboard. No app UI is redrawn.
  *
- *   node release-prep/design/render-store-screenshots.mjs --output-root artifacts/screens-1.1.1/out
+ *   node release-prep/design/render-store-screenshots.mjs --output-root artifacts/screens-2.0.0/out
  *   node release-prep/design/render-store-screenshots.mjs --output-root … --family iphone-large --slide 3 --preview
+ *
+ * The 1.1.1 slide list is in this file's history (commit 271ad0f and earlier).
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -19,7 +21,7 @@ import { deviceCutout } from './device-cutout.mjs';
 
 const argument = (flag, fallback) => { const i = process.argv.indexOf(flag); return i < 0 ? fallback : process.argv[i + 1]; };
 const root = process.cwd();
-const outputRoot = path.resolve(argument('--output-root', 'artifacts/screens-1.1.1/out'));
+const outputRoot = path.resolve(argument('--output-root', 'artifacts/screens-2.0.0/out'));
 const modules = process.env.TABFORGE_NODE_MODULES || path.join(os.homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules');
 let require = createRequire(import.meta.url);
 try { require.resolve('playwright'); require.resolve('sharp'); } catch { require = createRequire(path.join(modules, '_tabforge-store.cjs')); }
@@ -185,32 +187,51 @@ async function closedDuoDevice(state) {
   return result;
 }
 
+// The 2.0.0 slides. Phones and iPads share one list; iphone-large and ipad-13
+// reuse the medium and 11-inch captures, scaled.
+const copy = {
+  code: { title: 'A keyboard for\nwriting code', sub: 'Braces, brackets and Tab sit right beside the letters.' },
+  everyday: { title: 'Everyday\ntyping, too', sub: 'Switch to the Everyday style for messages, with suggestions above the keys.' },
+  // The values match what the calculator capture shows in the bar.
+  calculator: { title: 'Math in the\nsuggestion bar', sub: 'Type 0x1F + 0b10 and pick 33, 0x21 or 0b100001.' },
+  terminal: { title: 'Keep terminal\ncontrols close', sub: 'Escape, Control and the arrow keys sit above the letters.' },
+  themes: { title: 'At home in\nlight and dark', sub: 'The iOS theme uses the system keyboard’s glass. Or pick a code theme.' },
+  compact: { title: 'Make room\nfor your work', sub: { phone: 'In landscape, a compact layout keeps more of your app in view.', tablet: 'A compact layout keeps more of your document in view.' } },
+  privacy: { title: 'Private\nby design', sub: 'Full Access is optional, with a switch for each feature. No data collected.' },
+};
+const slides = [
+  { id: 1, ...copy.code, visual: 'device', state: 'standard' },
+  { id: 2, ...copy.everyday, visual: 'device', state: 'everyday' },
+  { id: 3, ...copy.calculator, visual: 'device', state: 'calculator' },
+  { id: 4, ...copy.terminal, visual: 'device', state: 'terminal' },
+  { id: 5, ...copy.themes, visual: 'cards', states: ['standard', 'dark'] },
+  { id: 6, ...copy.compact, visual: 'device', state: 'compact' },
+  { id: 7, ...copy.privacy, visual: 'device', state: 'fullaccess' },
+];
+// One shared Duo slot (APP_IPHONE_DUO, at most ten images), listed in upload
+// order; files are numbered from this order. HUB_POSES says whether the
+// 1.1.0 Device Hub open and tabletop captures still match the shipping UI.
+const HUB_POSES = false;
+const duoSlides = [
+  { id: 'closed-standard', ...copy.code, visual: 'closed', state: 'standard' },
+  ...(HUB_POSES ? [
+    { id: 'open', title: 'Open it up for more keys', sub: 'Unfold the Duo for a wider layout with more controls.', visual: 'hub', pose: 'open', kind: 'duo-wide', width: 2853, height: 2007 },
+    { id: 'tabletop', title: 'A keyboard on\nthe lower display', sub: 'The keyboard adapts when you fold the Duo into tabletop.', visual: 'hub', pose: 'tabletop' },
+  ] : []),
+  { id: 'closed-everyday', ...copy.everyday, visual: 'closed', state: 'everyday' },
+  { id: 'closed-calculator', ...copy.calculator, visual: 'closed', state: 'calculator' },
+  { id: 'closed-terminal', ...copy.terminal, visual: 'closed', state: 'terminal' },
+  { id: 'cards', ...copy.themes, visual: 'cards', states: ['standard', 'dark'] },
+  { id: 'closed-fullaccess', ...copy.privacy, visual: 'closed', state: 'fullaccess' },
+].map((slide, index) => ({ ...slide, file: String(index + 1).padStart(2, '0') }));
+if (duoSlides.length > 10) throw new Error('APP_IPHONE_DUO takes at most ten screenshots');
+
 const families = [
   { id: 'iphone-medium', slot: 'APP_IPHONE_61', width: 1206, height: 2622, kind: 'phone', source: 'iphone-medium' },
   { id: 'iphone-large', slot: 'APP_IPHONE_69', width: 1320, height: 2868, kind: 'phone', source: 'iphone-medium' },
   { id: 'ipad-11', slot: 'APP_IPAD_PRO_3GEN_11', width: 1668, height: 2420, kind: 'tablet', source: 'ipad-11' },
   { id: 'ipad-13', slot: 'APP_IPAD_PRO_3GEN_129', width: 2064, height: 2752, kind: 'tablet', source: 'ipad-11' },
-  // One shared Duo slot: files are numbered in upload order across the poses.
-  { id: 'duo-closed', slot: 'APP_IPHONE_DUO', width: 1398, height: 2034, kind: 'duo', source: 'duo-closed', slides: [
-    { id: 1, file: '01', title: 'A keyboard for\nwriting code', sub: 'Braces, brackets and Tab sit right beside the letters.', visual: 'closed', state: 'standard' },
-    { id: 4, file: '04', title: 'Keep terminal\ncontrols close', sub: 'Escape, Control and the arrow keys sit above the letters.', visual: 'closed', state: 'terminal' },
-    { id: 5, file: '05', title: 'At home in\nlight and dark', sub: 'The iOS theme uses the system keyboard’s glass. Or pick a code theme.', visual: 'cards', states: ['standard', 'dark'] },
-    { id: 6, file: '06', title: 'Open source\nand private', sub: 'MIT licensed. No Full Access. No data collected.', visual: 'closed', state: 'settings' },
-  ] },
-  { id: 'duo-open', slot: 'APP_IPHONE_DUO', width: 2853, height: 2007, kind: 'duo-wide', slides: [
-    { id: 2, file: '02', title: 'Open it up for more keys', sub: 'Unfold the Duo for a wider layout with more controls.', visual: 'hub', pose: 'open' },
-  ] },
-  { id: 'duo-tabletop', slot: 'APP_IPHONE_DUO', width: 1398, height: 2034, kind: 'duo', slides: [
-    { id: 3, file: '03', title: 'A keyboard on\nthe lower display', sub: 'The keyboard adapts when you fold the Duo into tabletop.', visual: 'hub', pose: 'tabletop' },
-  ] },
-];
-const slides = [
-  { id: 1, title: 'A keyboard for\nwriting code', sub: 'Braces, brackets and Tab sit right beside the letters.', visual: 'device', state: 'standard' },
-  { id: 2, title: 'Keep terminal\ncontrols close', sub: 'Escape, Control and the arrow keys sit above the letters.', visual: 'device', state: 'terminal' },
-  { id: 3, title: 'At home in\nlight and dark', sub: 'The iOS theme uses the system keyboard’s glass. Or pick a code theme.', visual: 'cards', states: ['standard', 'dark'] },
-  { id: 4, title: 'Indent without\nleaving the keys', sub: 'Indent or outdent a line, right from the keyboard.', visual: 'device', state: 'dark' },
-  { id: 5, title: 'Make room\nfor your work', sub: { phone: 'In landscape, a compact layout keeps more of your app in view.', tablet: 'A compact layout keeps more of your document in view.' }, visual: 'device', state: 'compact' },
-  { id: 6, title: 'Open source\nand private', sub: 'MIT licensed. No Full Access. No data collected.', visual: 'device', state: 'settings' },
+  { id: 'duo', slot: 'APP_IPHONE_DUO', width: 1398, height: 2034, kind: 'duo', source: 'duo-closed', slides: duoSlides },
 ];
 
 const css = `
@@ -224,30 +245,37 @@ p{font-size:var(--sub);font-weight:500;line-height:1.3;letter-spacing:-0.01em;co
 .visual{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--card-gap);margin-top:var(--visual-gap)}
 .wide .visual{width:calc(100% + var(--side) * 1.4)}
 .device{display:block;max-width:100%;max-height:100%;width:auto;height:auto;filter:drop-shadow(0 calc(var(--s)*18px) calc(var(--s)*36px) rgba(0,0,0,.14))}
-.card{display:block;width:100%;height:auto;max-height:calc((100% - var(--card-gap)) / 2);object-fit:contain;border-radius:calc(var(--s)*34px);box-shadow:0 calc(var(--s)*14px) calc(var(--s)*40px) rgba(0,0,0,.14),0 0 0 1px rgba(0,0,0,.06)}
+.card{display:block;width:auto;height:auto;max-width:100%;max-height:calc((100% - var(--card-gap)) / 2);border-radius:calc(var(--s)*34px);box-shadow:0 calc(var(--s)*14px) calc(var(--s)*40px) rgba(0,0,0,.14),0 0 0 1px rgba(0,0,0,.06)}
 `;
 
 const familyFilter = argument('--family', 'all').split(',');
 const slideFilter = argument('--slide', 'all').split(',');
 const preview = process.argv.includes('--preview');
+// A complete render replaces the slot folders, so an image from an older
+// slide list cannot be left behind for upload.
+const complete = !preview && familyFilter.includes('all') && slideFilter.includes('all');
+if (complete) await fs.rm(path.join(outputRoot, 'store/en-US'), { recursive: true, force: true });
+// Layout tokens in thousandths of the canvas's shorter side.
+const layoutTokens = {
+  phone: { top: 150, side: 70, bottom: 90, h1: 100, sub: 42, gap: 26, measure: 840, visualGap: 90, cardGap: 60 },
+  tablet: { top: 100, side: 90, bottom: 50, h1: 70, sub: 31, gap: 20, measure: 760, visualGap: 50, cardGap: 50 },
+  duo: { top: 110, side: 80, bottom: 70, h1: 84, sub: 36, gap: 22, measure: 820, visualGap: 70, cardGap: 50 },
+  'duo-wide': { top: 90, side: 120, bottom: 60, h1: 72, sub: 30, gap: 18, measure: 1300, visualGap: 50, cardGap: 50 },
+};
 const receipts = [];
 try {
   for (const family of families.filter(f => familyFilter.includes('all') || familyFilter.includes(f.id))) {
-    const s = Math.min(family.width, family.height) / 1000;
-    // Layout tokens in thousandths of the canvas's shorter side.
-    const tokens = {
-      phone: { top: 150, side: 70, bottom: 90, h1: 100, sub: 42, gap: 26, measure: 840, visualGap: 90, cardGap: 60 },
-      tablet: { top: 100, side: 90, bottom: 50, h1: 70, sub: 31, gap: 20, measure: 760, visualGap: 50, cardGap: 50 },
-      duo: { top: 110, side: 80, bottom: 70, h1: 84, sub: 36, gap: 22, measure: 820, visualGap: 70, cardGap: 50 },
-      'duo-wide': { top: 90, side: 120, bottom: 60, h1: 72, sub: 30, gap: 18, measure: 1300, visualGap: 50, cardGap: 50 },
-    }[family.kind];
-    const vars = {
-      '--w': family.width + 'px', '--h': family.height + 'px', '--s': s,
-      '--top': tokens.top * s + 'px', '--side': tokens.side * s + 'px', '--bottom': tokens.bottom * s + 'px',
-      '--h1': tokens.h1 * s + 'px', '--sub': tokens.sub * s + 'px', '--gap': tokens.gap * s + 'px',
-      '--measure': tokens.measure * s + 'px', '--visual-gap': tokens.visualGap * s + 'px', '--card-gap': tokens.cardGap * s + 'px',
-    };
-    for (const slide of (family.slides || slides).filter(x => slideFilter.includes('all') || slideFilter.includes(String(x.id)))) {
+    for (const slide of (family.slides || slides).filter(x => slideFilter.includes('all') || slideFilter.includes(String(x.id)) || slideFilter.includes(x.file))) {
+      // The open Duo image is landscape within the same Duo slot.
+      const kind = slide.kind || family.kind, width = slide.width || family.width, height = slide.height || family.height;
+      const s = Math.min(width, height) / 1000;
+      const tokens = layoutTokens[kind];
+      const vars = {
+        '--w': width + 'px', '--h': height + 'px', '--s': s,
+        '--top': tokens.top * s + 'px', '--side': tokens.side * s + 'px', '--bottom': tokens.bottom * s + 'px',
+        '--h1': tokens.h1 * s + 'px', '--sub': tokens.sub * s + 'px', '--gap': tokens.gap * s + 'px',
+        '--measure': tokens.measure * s + 'px', '--visual-gap': tokens.visualGap * s + 'px', '--card-gap': tokens.cardGap * s + 'px',
+      };
       let content;
       if (slide.visual === 'cards') {
         const cards = await Promise.all(slide.states.map(state => keyboardCard(family.source, state)));
@@ -256,19 +284,21 @@ try {
         const d = slide.visual === 'hub' ? await hub[slide.pose]() : slide.visual === 'closed' ? await closedDuoDevice(slide.state) : await framed(family.source, slide.state);
         content = `<img class="device" src="${d.url}" width="${d.width}" height="${d.height}" data-source="${esc(JSON.stringify(d.provenance))}">`;
       }
-      const sub = typeof slide.sub === 'string' ? slide.sub : slide.sub[family.kind];
+      const sub = typeof slide.sub === 'string' ? slide.sub : slide.sub[kind];
       const style = Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(';');
       const html = `<html><head><meta charset="utf-8"><style>${css}</style></head><body><main class="${slide.state === 'compact' ? 'wide' : ''}" style="${style}"><header><h1>${esc(slide.title).replaceAll('\n', '<br>')}</h1><p>${esc(sub)}</p></header><section class="visual">${content}</section></main></body></html>`;
       const dir = path.join(outputRoot, preview ? 'previews/store/' + family.id : 'store/en-US/' + family.slot);
       await fs.mkdir(dir, { recursive: true });
       const out = path.join(dir, `${slide.file || String(slide.id).padStart(2, '0')}.png`);
-      const page = await browser.newPage({ viewport: { width: family.width, height: family.height }, deviceScaleFactor: 1 });
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       await page.setContent(html, { waitUntil: 'load' });
       await page.evaluate(() => document.fonts.ready);
       const issues = await page.evaluate(() => {
         const found = [];
         const lines = [...document.querySelectorAll('h1')].map(h => Math.round(h.getBoundingClientRect().height / parseFloat(getComputedStyle(h).lineHeight)));
         if (lines.some(n => n > 2)) found.push('headline wraps past two lines');
+        const subtitleLines = [...document.querySelectorAll('header p')].map(p => Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)));
+        if (subtitleLines.some(n => n > 2)) found.push('subtitle wraps past two lines');
         for (const e of document.querySelectorAll('header,.device,.card')) {
           const r = e.getBoundingClientRect();
           if (r.x < -0.5 || r.y < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) found.push(e.className + ' outside canvas');
@@ -279,7 +309,7 @@ try {
       await page.screenshot({ path: out, type: 'png', omitBackground: false });
       const sources = await page.evaluate(() => [...document.querySelectorAll('[data-source]')].map(e => JSON.parse(e.dataset.source)));
       await page.close();
-      receipts.push({ family: family.id, slot: family.slot, slide: slide.id, title: slide.title.replace('\n', ' '), file: path.relative(root, out), width: family.width, height: family.height, sha256: await sha256(out), sources });
+      receipts.push({ family: family.id, slot: family.slot, slide: slide.id, title: slide.title.replace('\n', ' '), subtitle: sub, file: path.relative(root, out), width, height, sha256: await sha256(out), sources });
       console.log(`Rendered ${family.id}/${path.basename(out)}`);
     }
   }
@@ -288,5 +318,5 @@ try {
 }
 const receiptFile = path.join(outputRoot, preview ? 'previews/store-render-receipt.json' : 'store/render-receipt.json');
 let previous = [];
-try { previous = JSON.parse(await fs.readFile(receiptFile, 'utf8')).receipts || []; } catch (e) { if (e.code !== 'ENOENT') throw e; }
-await fs.writeFile(receiptFile, JSON.stringify({ generatedAt: new Date().toISOString(), renderer: 'release-prep/design/render-store-screenshots.mjs', receipts: [...new Map([...previous, ...receipts].map(r => [`${r.family}/${r.slide}`, r])).values()] }, null, 2) + '\n');
+if (!complete) try { previous = JSON.parse(await fs.readFile(receiptFile, 'utf8')).receipts || []; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+await fs.writeFile(receiptFile, JSON.stringify({ generatedAt: new Date().toISOString(), renderer: 'release-prep/design/render-store-screenshots.mjs', receipts: [...new Map([...previous, ...receipts].map(r => [r.file, r])).values()].sort((a, b) => a.file.localeCompare(b.file)) }, null, 2) + '\n');

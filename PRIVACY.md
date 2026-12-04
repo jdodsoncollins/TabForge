@@ -10,7 +10,7 @@ The Tip Jar section below describes version 1.0.1 (15), which App Store Connect 
 
 Sharing keyboard settings from the companion app through a read-only App Group, described below, is new in version 1.2.0. The November 10, 2026 website policy and its [release copy](release-prep/copy/privacy-policy-en-US.md) describe it, with a version note for 1.1.1 and earlier. The shared file stays on the device, so the Data Not Collected label still applies.
 
-Version 2.0.0 adds an optional Full Access request, a suggestion bar that uses bundled word pairs, a personal word list, a Dictate key that hands off to the companion app, a Paste key, optional dictation inside the keyboard, and on-device diagnostics. All are described below. Nothing in 2.0.0 sends typing, speech, or any other data off the device, and the keyboard still makes no network requests, so the Data Not Collected label still applies. The website policy must describe these changes before 2.0.0 is offered on the App Store; until it does, this document is the accurate description of the 2.0.0 code.
+Version 2.0.0 adds an optional Full Access request, a suggestion bar that uses bundled word pairs, a personal word list, a Dictate key that hands off to the companion app, a Paste key, optional dictation inside the keyboard, and on-device diagnostics. All are described below. Nothing in 2.0.0 sends typing, speech, or any other data off the device, and the keyboard still makes no network requests, so the Data Not Collected label still applies. The December 3, 2026 [website policy](https://www.jeremycollins.net/tabforge/privacy) and its [release copy](release-prep/copy/privacy-policy-en-US.md) describe them, with version notes for 1.2.0 and earlier.
 
 ## What stays in memory
 
@@ -50,7 +50,7 @@ Resetting keyboard preferences in the keyboard clears its current settings, cust
 
 ## Full Access and the shared container
 
-From version 2.0.0 the keyboard asks iOS for Full Access as an **option**. It is off unless the person turns it on in the Settings app, and typing, the suggestion bar, autocorrect, swipe, snippets, shortcuts, themes, key click sounds, shared settings and dictation through the companion app all work without it. iOS shows every keyboard that asks for Full Access the same warning, that the developer could transmit what is typed. TabForge's keyboard makes no network requests with or without Full Access, contains no analytics, and does not store or send typing.
+From version 2.0.0 the keyboard asks iOS for Full Access as an **option**. It is off unless the person turns it on in the Settings app, and typing, the suggestion bar, autocorrect, swipe, snippets, shortcuts, themes, key click sounds and shared settings all work without it. iOS shows every keyboard that asks for Full Access the same warning, that the developer could transmit what is typed. TabForge's keyboard makes no network requests with or without Full Access, contains no analytics, and does not store or send typing.
 
 Allowing Full Access turns nothing on. Each feature that uses it has its own switch in the keyboard's gear menu, off by default, and that choice is never taken from the shared file:
 
@@ -65,7 +65,7 @@ The companion app and the keyboard share an App Group container on the device. T
 
 The keyboard changes the shared container in only two ways, both only with Full Access: it writes the added-words file described above when that switch is on, and it deletes dictated text it has already used. It never writes settings back, so changes made with the keyboard's own gear menu stay in the keyboard's container and the app can show a setting the keyboard has since changed. The shared files never contain host text, typing context, learned tap offsets, or which keyboard tips were shown. They are not sent anywhere.
 
-The keyboard can open the companion app: when the person presses Dictate, or chooses a link in the gear menu such as the word list, the Full Access explanation, or sending a diagnostics report. A link carries the screen to show, a random request number, or the measurements described under "Diagnostics and reports". It never carries typed text. iOS documents no way for a keyboard to open its app, so this may not work in every host; the keyboard then says so and nothing else happens.
+The keyboard can open the companion app: when the person presses Dictate, or chooses a link in the gear menu such as the word list, the Full Access explanation, or sending a diagnostics report. A link carries the screen to show, a random request number, or the measurements described under "Diagnostics and reports". It never carries typed text. iOS documents no way for a keyboard to open its app, and recent versions of iOS may allow it only with Full Access, so this may not work everywhere; the keyboard then says so and nothing else happens, and the person can still dictate in the app and copy the text.
 
 Snippet names and text are edited in the keyboard's own settings interface. An unfinished snippet edit stays in memory until saved or cancelled; editing a snippet does not type its draft into the host app. The keyboard inserts a saved snippet into the host only when the user selects it for insertion.
 

@@ -136,8 +136,10 @@ struct TouchCorrectionTests {
         let e = geometry.center(101)!
         let lowLeft = SwipePoint(x: e.x - 0.1, y: e.y + 0.1)
         // An outlier teaches nothing, and the caller can tell.
-        #expect(!adaptation.record(letter: "e", touch: SwipePoint(x: e.x + 3, y: e.y), geometry: geometry))
-        #expect(adaptation.record(letter: "e", touch: lowLeft, geometry: geometry))
+        let outlierUsed = adaptation.record(letter: "e", touch: SwipePoint(x: e.x + 3, y: e.y), geometry: geometry)
+        #expect(!outlierUsed)
+        let tapUsed = adaptation.record(letter: "e", touch: lowLeft, geometry: geometry)
+        #expect(tapUsed)
         #expect(adaptation.summary.tapsBeforeUse == TouchAdaptation.minimumSamples - 1)
         #expect(adaptation.summary.progress == "Getting started: about 11 more taps before autocorrect uses it")
         for _ in 1..<TouchAdaptation.minimumSamples { adaptation.record(letter: "e", touch: lowLeft, geometry: geometry) }

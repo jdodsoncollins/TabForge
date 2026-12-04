@@ -164,7 +164,8 @@ struct PreferencesStoreTests {
         store.settings.learnTapPositions = true
         var adaptation = TouchAdaptation()
         // The center of "e" in the fallback QWERTY geometry.
-        #expect(adaptation.record(letter: "e", touch: SwipePoint(x: 2, y: 0), geometry: .qwerty))
+        let used = adaptation.record(letter: "e", touch: SwipePoint(x: 2, y: 0), geometry: .qwerty)
+        #expect(used)
         store.saveTouchAdaptation(adaptation)
         #expect(!PreferencesStore(local: local.defaults).loadTouchAdaptation().isEmpty)
 

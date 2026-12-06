@@ -24,12 +24,12 @@ struct FullAccessView: View {
                     .accessibilityIdentifier("fullAccess.\(feature.rawValue)")
                 }
             } header: { Text("What it allows") } footer: {
-                Text("Allowing Full Access turns none of these on. Each has its own switch in the keyboard’s gear menu, under “Full Access features”, and each stays off until you turn it on.")
+                Text("Each has its own switch in the keyboard’s gear menu, under “Full Access features”. Dictation inside the keyboard is on as soon as you allow Full Access, because that is what most people allow it for; turn it off there to dictate through this app instead. The others stay off until you turn them on.")
             }
             Section {
                 Text("1. Open the Settings app and go to General, Keyboard, Keyboards, TabForge.")
                 Text("2. Turn on Allow Full Access.")
-                Text("3. Open TabForge in any app, tap the gear, and turn on the features you want.")
+                Text("3. Tap Dictate in any app to record right in the keyboard. To use the other features, tap the gear and turn them on.")
                 Button("Open Settings", systemImage: "gear") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
@@ -81,7 +81,7 @@ struct TrustView: View {
             }
             Section("With Full Access on") {
                 Text("Paste reads the clipboard only at the moment you press the Paste key.")
-                Text("Dictation inside the keyboard uses the microphone only while it shows that it is listening, and recognizes speech on the device. It reaches the microphone through a small page built into the keyboard, which loads nothing from the internet.")
+                Text("Dictation inside the keyboard uses the microphone only from when you tap Dictate until you tap the check or the X, while a moving line shows it is listening. It recognizes speech on the device and reaches the microphone through a small page built into the keyboard, which loads nothing from the internet.")
                 Text("The keyboard still makes no network requests.").foregroundStyle(.secondary)
             }
             Section("Diagnostics") {

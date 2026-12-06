@@ -12,6 +12,7 @@
 		09EFB7C48DAF7968B7C7E43B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 799225D2A22D04C2F99A78CB /* Assets.xcassets */; };
 		0AE7979D88D0194CAA693FDA /* PreferencesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5ADA8BC5BE24434DA3E5444 /* PreferencesStore.swift */; };
 		0B338043D38B4A48495C27C5 /* TipStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E84E41106337F5E04D95DA79 /* TipStore.swift */; };
+		11A0D31405E9844166E1851E /* DictationStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = E64D48E93584210EAD33A4CF /* DictationStrip.swift */; };
 		13BA71B7DFEA48D053FEFC8D /* SnippetDraftRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02B95F5D8BABF30C0370BE54 /* SnippetDraftRoutingTests.swift */; };
 		19253489C403D14ACD168D3D /* DictationHandoffFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D764545D23846E5D8B0B48 /* DictationHandoffFile.swift */; };
 		1D21ED60ADE57BAE5322DBBE /* TipJarUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A1357320CCC74CF2FDCA316 /* TipJarUITests.swift */; };
@@ -26,6 +27,7 @@
 		4557A993993C205BB484F523 /* KeyboardEverydayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A512EDC3567A052A8325E658 /* KeyboardEverydayTests.swift */; };
 		49207C23B2E39276EA8F968A /* VoiceCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11B4D58C8513EA762D66B945 /* VoiceCodeView.swift */; };
 		4B2C7A092B05DB62B384C410 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F417AE14B45F7DC7BE93612F /* PrivacyInfo.xcprivacy */; };
+		538C981415B654627C020036 /* DictationStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = E64D48E93584210EAD33A4CF /* DictationStrip.swift */; };
 		5A7AC50A248D085CA1ADE29A /* SuggestionBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ADF892946C21D0F1E6E467B /* SuggestionBar.swift */; };
 		60B77C8753E626198360321A /* KeyboardThemesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94021A99E23E1B0E248E3B57 /* KeyboardThemesView.swift */; };
 		6285E32692EE68764AC2DE80 /* ScriptKeyboardExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2B69349E94D6261693D3861D /* ScriptKeyboardExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -159,6 +161,7 @@
 		DB7A3DC0B01FB0AF82405178 /* KeyboardPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardPalette.swift; sourceTree = "<group>"; };
 		E067C595B5462F6A5F3926BB /* ContainingAppOpener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainingAppOpener.swift; sourceTree = "<group>"; };
 		E5ADA8BC5BE24434DA3E5444 /* PreferencesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesStore.swift; sourceTree = "<group>"; };
+		E64D48E93584210EAD33A4CF /* DictationStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationStrip.swift; sourceTree = "<group>"; };
 		E84E41106337F5E04D95DA79 /* TipStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TipStore.swift; sourceTree = "<group>"; };
 		EB241984B96A3D22B7DB3FFA /* KeyboardCompactLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardCompactLayoutTests.swift; sourceTree = "<group>"; };
 		F1F3AFCAF96A5BEE1F3D3F39 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
@@ -200,6 +203,7 @@
 			children = (
 				9299DD9DF7AEC3C107815B8F /* CodingKeyboardView.swift */,
 				C7D764545D23846E5D8B0B48 /* DictationHandoffFile.swift */,
+				E64D48E93584210EAD33A4CF /* DictationStrip.swift */,
 				3482937B935B47D334993DC9 /* KeyboardGeometry.swift */,
 				DB7A3DC0B01FB0AF82405178 /* KeyboardPalette.swift */,
 				E5ADA8BC5BE24434DA3E5444 /* PreferencesStore.swift */,
@@ -507,6 +511,7 @@
 				1DB2D5043546047989A631BD /* CodingKeyboardView.swift in Sources */,
 				D601F1EF77B4B0330D783DCB /* ContainingAppOpener.swift in Sources */,
 				25899876D13D6028A92FC179 /* DictationHandoffFile.swift in Sources */,
+				11A0D31405E9844166E1851E /* DictationStrip.swift in Sources */,
 				9651A3FDB505E1C7F5926C27 /* KeyboardDictation.swift in Sources */,
 				D30B01AC678425C9841287E5 /* KeyboardGeometry.swift in Sources */,
 				DA5EA7E12AA8AEDAD9FAAF0F /* KeyboardPalette.swift in Sources */,
@@ -558,6 +563,7 @@
 				A07B648D079088B8484DA918 /* CodeEditor.swift in Sources */,
 				E9A88C259BFF8BA08E6C6BDB /* CodingKeyboardView.swift in Sources */,
 				19253489C403D14ACD168D3D /* DictationHandoffFile.swift in Sources */,
+				538C981415B654627C020036 /* DictationStrip.swift in Sources */,
 				90EA9B82B253434F6D2A65D0 /* DictationView.swift in Sources */,
 				36878EDC258C556820DAA9F9 /* FullAccessView.swift in Sources */,
 				33943E09C64A87ACEC05E934 /* KeyboardFeaturesView.swift in Sources */,
@@ -655,7 +661,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -811,7 +817,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

@@ -1,0 +1,11 @@
+Everything in build 23, plus four changes. Please try them in the apps you use every day.
+
+Dictate inside the keyboard: with Full Access on, the mic key now records right in the keyboard. A moving line above the keys shows it is listening. Tap X to cancel or the check mark to insert what you said. iOS has no documented way for keyboards to use the microphone, so if recording can't start, Dictate opens the TabForge app as before. To always use the app, turn off "Dictate inside the keyboard" under Full Access features in the gear menu. With Full Access off, Dictate opens the app. Please tell me whether recording started and whether the words came out right.
+
+Swipe typing: tuned on thousands of real swipes, and it now uses the word before. On swipes it had never seen, the first guess was right about 90% of the time, up from 77%.
+
+Typing: in the iOS Standard theme, a tap in the gap between two keys now types the nearest letter instead of nothing. An apostrophe no longer turns autocorrect off for the rest of the line, and the Everyday style now fixes typos of short words like and, with and this.
+
+Tap learning: the gear menu's Editing preferences has a Tap learning menu. It shows whether it is learning in the field you are typing in and how many letters are tuned, and lets you forget what it learned.
+
+Not yet proven on real devices: dictation inside the keyboard and the new swipe tuning.

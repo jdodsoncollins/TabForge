@@ -142,14 +142,13 @@ public enum KeyboardStyle: String, Codable, CaseIterable, Sendable {
 
 /// Experimental features, all off until turned on. They may change or go away.
 public enum LabFeature: String, CaseIterable, Sendable {
-    case emojiShortcodes, predictiveTargets, autoStyle, keyboardDictation
+    case emojiShortcodes, predictiveTargets, autoStyle
 
     public var title: String {
         switch self {
         case .emojiShortcodes: "Emoji shortcodes"
         case .predictiveTargets: "Predictive touch targets"
         case .autoStyle: "Match the keyboard to the field"
-        case .keyboardDictation: "Dictate inside the keyboard"
         }
     }
 
@@ -158,7 +157,6 @@ public enum LabFeature: String, CaseIterable, Sendable {
         case .emojiShortcodes: "Type a colon and a name, such as :rocket, and pick the emoji from the suggestion bar."
         case .predictiveTargets: "Letters that are likely to come next get a slightly larger touch area. Keys never move or change size on screen."
         case .autoStyle: "Use the Everyday style in message and note fields that ask for sentence capitals, and the Code style elsewhere."
-        case .keyboardDictation: "Record without leaving the app you are typing in. Needs Full Access, enough free memory, and a recent iPhone or iPad. Not yet proven on every device."
         }
     }
 }
@@ -294,14 +292,37 @@ public struct KeyboardSettings: Codable, Equatable, Sendable {
     public var terminalApplicationCursor = false
     public var snippets: [CodeSnippet] = CodeSnippet.defaults
     private var fullAccessOptIns: [String]?
+    private var fullAccessOptOuts: [String]?
     /// Features the person turned on that need Full Access. Empty by default,
-    /// so granting Full Access never turns a feature on by itself. Only the
+    /// so granting Full Access turns none of these on by itself. Only the
     /// keyboard changes this, because only it can tell whether access is granted.
+    /// Features that start on (`FullAccessFeature.startsOn`) are never listed.
     public var enabledFullAccessFeatures: Set<FullAccessFeature> {
-        get { Set((fullAccessOptIns ?? []).compactMap(FullAccessFeature.init(rawValue:))) }
+        get { Set((fullAccessOptIns ?? []).compactMap(FullAccessFeature.init(rawValue:)).filter { !$0.startsOn }) }
         set {
-            let names = FullAccessFeature.allCases.filter(newValue.contains).map(\.rawValue)
+            let names = FullAccessFeature.allCases.filter { !$0.startsOn && newValue.contains($0) }.map(\.rawValue)
             fullAccessOptIns = names.isEmpty ? nil : names
+        }
+    }
+    /// Features that start on with Full Access and that the person turned off.
+    /// Local to the keyboard, like the opt-ins.
+    public var disabledFullAccessFeatures: Set<FullAccessFeature> {
+        get { Set((fullAccessOptOuts ?? []).compactMap(FullAccessFeature.init(rawValue:)).filter(\.startsOn)) }
+        set {
+            let names = FullAccessFeature.allCases.filter { $0.startsOn && newValue.contains($0) }.map(\.rawValue)
+            fullAccessOptOuts = names.isEmpty ? nil : names
+        }
+    }
+    /// Whether the person wants the feature, before asking whether Full Access
+    /// is granted. `KeyboardCapabilities.allows` asks both.
+    public func wantsFullAccessFeature(_ feature: FullAccessFeature) -> Bool {
+        feature.startsOn ? !disabledFullAccessFeatures.contains(feature) : enabledFullAccessFeatures.contains(feature)
+    }
+    public mutating func setWantsFullAccessFeature(_ feature: FullAccessFeature, _ wanted: Bool) {
+        if feature.startsOn {
+            if wanted { disabledFullAccessFeatures.remove(feature) } else { disabledFullAccessFeatures.insert(feature) }
+        } else {
+            if wanted { enabledFullAccessFeatures.insert(feature) } else { enabledFullAccessFeatures.remove(feature) }
         }
     }
     private var selectedStyle: KeyboardStyle?

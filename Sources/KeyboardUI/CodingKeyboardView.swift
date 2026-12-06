@@ -297,6 +297,11 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     /// release ends the press and types nothing more.
     private var committedPresses: Set<ObjectIdentifier> = []
     private var ignoredModifierReleases: KeyboardModifiers = []
+    /// How long typing must pause before the bar works out what Space will
+    /// change. Finding a correction can take a pass over the whole word list,
+    /// which must never sit between two key presses. Zero asks at once.
+    var correctionPreviewDelay: Duration = .milliseconds(150)
+    private var previewTask: Task<Void, Never>?
     private var needsKeyRebuild = false
     private var shiftHeld = false
     private var shiftUsed = false
@@ -869,9 +874,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             guard let self, let key else { return }
             self.suggestionBar.noteKeyTouch()
             self.dictationStrip.noteKeyTouch()
+            // The click comes first, so typing a held key never delays it.
+            self.playKeyFeedback()
             self.commitHeldKeys(before: key)
             self.beginPress(key)
-            self.playKeyFeedback()
             self.showPreview(for: key)
             if key.action == .delete, self.keyPresses[ObjectIdentifier(key)]?.modifiers.isEmpty == true { self.startDeleting() }
             self.scheduleAlternates(for: key)
@@ -1822,6 +1828,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
 
     /// Chooses what the suggestion bar offers for the text at the cursor.
     private func updateBar(completions: [String]) {
+        // The text may have changed: a preview still waiting is for old text.
+        previewTask?.cancel(); previewTask = nil
         guard wantsBar else {
             if !barEntries.isEmpty { barEntries = []; suggestionBar.show([]) }
             return
@@ -1850,7 +1858,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 if let correction = engine.revertibleCorrection {
                     entries.append(.revert(original: correction.original))
                     entries += completions.map(BarEntry.completion)
-                } else if let pending = engine.pendingCorrection {
+                } else if let pending = pendingCorrectionWhenReady() {
                     // Space is about to change this word: say to what, with the
                     // word as typed beside it, before it happens.
                     entries = [.keepTyped(pending.original), .correction(pending.corrected)]
@@ -1865,6 +1873,23 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         guard entries != barEntries else { return }
         barEntries = entries
         suggestionBar.show(entries.map(barItem))
+    }
+
+    /// What Space will change the word being typed to, when that is known or
+    /// costs nothing to find. Otherwise nil for now: the bar keeps its usual
+    /// entries, and the answer is worked out once typing pauses.
+    private func pendingCorrectionWhenReady() -> (original: String, corrected: String)? {
+        if engine.pendingCorrectionIsReady || correctionPreviewDelay <= .zero { return engine.pendingCorrection }
+        let delay = correctionPreviewDelay
+        previewTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.previewTask = nil
+            // The engine keeps the answer for this text, so the refresh shows it.
+            _ = self.engine.pendingCorrection
+            self.refreshContext()
+        }
+        return nil
     }
 
     /// A word the spelling checker does not know, which the person may want
@@ -2977,6 +3002,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         pendingDictation = nil
         clearModifiers(); isScrubbing = false
         activeKeyPresses = []; keyPresses = [:]; committedPresses = []; shiftHeld = false; shiftUsed = false
+        previewTask?.cancel(); previewTask = nil
         if needsKeyRebuild { needsKeyRebuild = false; rebuild() }
         updateLetterLegends()
         updateModifierButtons()

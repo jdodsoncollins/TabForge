@@ -96,10 +96,37 @@ struct KeyboardEverydayTests {
         let (keyboard, _, document) = make(text: "Please teh") { $0.style = .everyday; $0.autocorrectProse = true }
         document.allowsAutocorrection = true
         keyboard.engine.correctionProvider = { ["teh": "the"][$0] }
+        // Ask at once; the wait for a pause in typing has its own test.
+        keyboard.correctionPreviewDelay = .zero
         keyboard.refreshContext()
         let bar = try #require(find("keyboard.suggestions", in: keyboard) as? SuggestionBar)
         bar.touchGuard = 0
         return (keyboard, document, bar)
+    }
+
+    /// Finding a correction can take a pass over the whole word list, so the
+    /// bar asks only once typing pauses, never between two key presses.
+    @Test func theBarWorksOutTheCorrectionOnlyAfterTypingPauses() async throws {
+        let (keyboard, _, document) = make(text: "Please te") { $0.style = .everyday; $0.autocorrectProse = true }
+        document.allowsAutocorrection = true
+        var asked: [String] = []
+        keyboard.engine.correctionProvider = { asked.append($0); return ["teh": "the"][$0] }
+        keyboard.correctionPreviewDelay = .milliseconds(50)
+        try tap("key.h", in: keyboard)
+        #expect(document.text == "Please teh")
+        #expect(asked.isEmpty && !titles(in: keyboard).contains("the"))
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(asked == ["teh"])
+        #expect(Array(titles(in: keyboard).prefix(2)) == ["“teh”", "the"])
+        // A key pressed before the pause is over drops the question: Space
+        // corrects at once, and nothing is asked about the old text later.
+        try tap("key.space", in: keyboard)
+        for key in ["key.t", "key.e", "key.h", "key.space"] { try tap(key, in: keyboard) }
+        #expect(document.text == "Please the the ")
+        let afterTyping = asked
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(asked == afterTyping)
+        #expect(asked == ["teh", "teh", "teh"])
     }
 
     @Test func theBarSaysWhatSpaceWillChangeBeforeItHappens() throws {

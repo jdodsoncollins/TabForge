@@ -232,8 +232,11 @@ struct AutocorrectionTests {
             if editor.isPreviewingCorrection { previews += 1 }
             return ["teh": "the"][word]
         }
+        // The answer needs the spelling service once, and is then kept.
+        #expect(!editor.pendingCorrectionIsReady && calls == 0)
         let pending = editor.pendingCorrection
         #expect(pending?.original == "teh" && pending?.corrected == "the")
+        #expect(editor.pendingCorrectionIsReady)
         // Asking again for the same text does not consult the service again.
         #expect(editor.pendingCorrection?.corrected == "the")
         #expect(calls == 1 && previews == 1)
@@ -254,13 +257,14 @@ struct AutocorrectionTests {
         #expect(known.pendingCorrection == nil)
         let (off, _) = fixture("Please teh")
         off.settings.autocorrectProse = false
-        #expect(off.pendingCorrection == nil)
+        #expect(off.pendingCorrectionIsReady && off.pendingCorrection == nil)
         let (code, _) = fixture("let teh", style: .code)
         #expect(code.pendingCorrection == nil)
         let (changed, document) = fixture("Please teh")
         #expect(changed.pendingCorrection != nil)
         // The answer follows the text, not the last question.
         document.insert("m")
+        #expect(!changed.pendingCorrectionIsReady)
         #expect(changed.pendingCorrection == nil)
         document.deleteBackward()
         #expect(changed.pendingCorrection?.corrected == "the")

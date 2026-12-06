@@ -298,12 +298,8 @@ extension EditingEngine {
     /// when Space would leave it as typed. Changes nothing. The suggestion bar
     /// shows this before it happens.
     public var pendingCorrection: (original: String, corrected: String)? {
-        guard canAutocorrect,
-              let before = document.contextBeforeInput(maximumCharacters: AutocorrectionPolicy.contextLimit) else { return nil }
+        guard canAutocorrect, let signature = previewSignature else { return nil }
         // Several refreshes can follow one key press; work the answer out once.
-        let after = document.contextAfterInput(maximumCharacters: AutocorrectionPolicy.anchorLimit) ?? "\u{0}"
-        let field = document.autocorrectionContextIdentifier?.uuidString ?? ""
-        let signature = [before, after, field].joined(separator: "\u{0}")
         let record: AutocorrectionState.Word?
         if let cached = autocorrectionState.preview, cached.signature == signature {
             record = cached.result
@@ -312,6 +308,23 @@ extension EditingEngine {
             autocorrectionState.preview = (signature, record)
         }
         return record.map { (original: $0.original, corrected: $0.corrected) }
+    }
+
+    /// Whether `pendingCorrection` can answer without consulting the spelling
+    /// service: nothing here can be corrected, or the answer for this text
+    /// was worked out already. Consulting the service can mean a pass over
+    /// the whole word list, which a caller keeps away from a key press.
+    public var pendingCorrectionIsReady: Bool {
+        guard canAutocorrect, let signature = previewSignature else { return true }
+        return autocorrectionState.preview?.signature == signature
+    }
+
+    /// The text around the cursor that `pendingCorrection` answers for.
+    private var previewSignature: String? {
+        guard let before = document.contextBeforeInput(maximumCharacters: AutocorrectionPolicy.contextLimit) else { return nil }
+        let after = document.contextAfterInput(maximumCharacters: AutocorrectionPolicy.anchorLimit) ?? "\u{0}"
+        let field = document.autocorrectionContextIdentifier?.uuidString ?? ""
+        return [before, after, field].joined(separator: "\u{0}")
     }
 
     /// Keeps the word before the cursor as typed and follows it with a space,

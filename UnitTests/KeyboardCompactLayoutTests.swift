@@ -400,6 +400,37 @@ struct KeyboardCompactLayoutTests {
         #expect(code.text == "h  ")
     }
 
+    @Test func comingBackFromNumbersKeepsTheSentenceCapital() throws {
+        let (preferences, suite) = try store()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let document = MemoryDocument()
+        document.capitalizesSentences = true
+        let keyboard = CodingKeyboardView(document: document, preferences: preferences)
+        layout(keyboard, in: CGSize(width: 390, height: 844))
+        keyboard.hostContextDidChange()
+        try tap("I", in: keyboard)
+        try tap("space", in: keyboard)
+        // A sentence that ends on the numbers page: the capital for the next
+        // one can only be shown once the letters are back.
+        try tap("123", in: keyboard)
+        try tap("5", in: keyboard)
+        try tap(".", in: keyboard)
+        try tap("space", in: keyboard)
+        try tap("ABC", in: keyboard)
+        try tap("T", in: keyboard)
+        try tap("o", in: keyboard)
+        #expect(document.text == "I 5. To")
+
+        // A number in the middle of a sentence brings no capital with it.
+        try tap("space", in: keyboard)
+        try tap("123", in: keyboard)
+        try tap("5", in: keyboard)
+        try tap("space", in: keyboard)
+        try tap("ABC", in: keyboard)
+        try tap("o", in: keyboard)
+        #expect(document.text == "I 5. To 5 o")
+    }
+
     @Test func returnKeyShowsTheHostTitle() throws {
         let (preferences, suite) = try store()
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }

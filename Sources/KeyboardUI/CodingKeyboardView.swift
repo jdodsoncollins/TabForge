@@ -1689,6 +1689,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 else { uppercase.toggle(); capsLock = false }
                 lastShiftTap = Date()
             }
+            // A sentence's capital belongs to the letters. It is dropped on the
+            // way to another page, so work it out again on the way back.
+            if action == .mode || action == .function { updateAutoCapitalization() }
             rebuild()
             if action == .shift { updateCombinedMenu() }
             refreshContext(); return

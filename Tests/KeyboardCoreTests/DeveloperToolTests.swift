@@ -298,6 +298,39 @@ struct KeyGestureTests {
         #expect(KeyGestureMap.action(for: "1", settings: KeyboardSettings()) == .off)
     }
 
+    /// A thumb that slides down a key while writing a message must not erase
+    /// a word or a line, so Everyday leaves the deleting defaults out.
+    @Test func everydayLeavesOutTheDeletingDefaults() {
+        var settings = KeyboardSettings()
+        settings.style = .everyday
+        for letter in ["d", "w", "k", "u"] {
+            #expect(KeyGestureMap.action(for: letter, settings: settings) == .off)
+            #expect(KeyGestureMap.defaultAction(for: letter, compatibility: .editor) != .off)
+        }
+        #expect(KeyGestureMap.action(for: "a", settings: settings) == .command(.lineStart))
+        #expect(KeyGestureMap.action(for: "v", settings: settings) == .command(.paste))
+        // A letter the person assigned one to still runs it.
+        settings.gestureOverrides = ["x": GestureAction.command(.deleteWord).rawValue]
+        #expect(KeyGestureMap.action(for: "x", settings: settings) == .command(.deleteWord))
+        settings.style = .code
+        #expect(KeyGestureMap.action(for: "w", settings: settings) == .command(.deleteWord))
+        // Every command that deletes is left out, and nothing else.
+        #expect(KeyGestureMap.everydayExclusions == Set(EditingCommand.allCases.filter { $0.rawValue.hasPrefix("delete") }))
+    }
+
+    @Test func numberHintsStartOffInEverydayAndEachStyleKeepsItsOwnChoice() throws {
+        var settings = KeyboardSettings()
+        #expect(settings.showsKeyHints(in: .code) && !settings.showsKeyHints(in: .everyday))
+        settings.showEverydayKeyHints = true
+        settings.showKeyHints = false
+        #expect(!settings.showsKeyHints(in: .code) && settings.showsKeyHints(in: .everyday))
+        let restored = try JSONDecoder().decode(KeyboardSettings.self, from: JSONEncoder().encode(settings))
+        #expect(restored == settings && restored.showEverydayKeyHints)
+        // Records saved before the setting existed keep the hints off there.
+        let older = try JSONDecoder().decode(KeyboardSettings.self, from: JSONEncoder().encode(KeyboardSettings()))
+        #expect(!older.showEverydayKeyHints && older.showKeyHints)
+    }
+
     @Test func actionsRoundTripThroughTheirSavedForm() {
         let actions: [GestureAction] = [.off, .control, .text("=> "), .text("a:b")] + EditingCommand.allCases.map(GestureAction.command)
         for action in actions { #expect(GestureAction(rawValue: action.rawValue) == action) }

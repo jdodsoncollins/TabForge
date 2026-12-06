@@ -286,6 +286,18 @@ public struct KeyboardSettings: Codable, Equatable, Sendable {
         set { extraEditingRow = newValue ? true : nil }
     }
     public var showKeyHints = true
+    private var everydayHints: Bool?
+    /// Number hints on the top letter row in the Everyday style. Off by
+    /// default, so the row reads like the system keyboard's; holding a key
+    /// still offers its number.
+    public var showEverydayKeyHints: Bool {
+        get { everydayHints ?? false }
+        set { everydayHints = newValue ? true : nil }
+    }
+    /// Whether the rows built for `style` carry number hints.
+    public func showsKeyHints(in style: KeyboardStyle) -> Bool {
+        style == .everyday ? showEverydayKeyHints : showKeyHints
+    }
     public var repeatDelete = true
     public var terminalReturnIsCR = true
     public var terminalDeleteIsDEL = true

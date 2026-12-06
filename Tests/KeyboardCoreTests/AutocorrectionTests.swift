@@ -91,6 +91,203 @@ struct AutocorrectionTests {
         #expect(document.text == example.2)
     }
 
+    /// An engine for `text` in the given style, with autocorrect on. The
+    /// spelling service knows only the slips in `slips`.
+    private func fixture(_ text: String, style: KeyboardStyle = .everyday,
+                         slips: [String: String] = ["teh": "the"]) -> (EditingEngine, MemoryDocument) {
+        let document = MemoryDocument(text: text)
+        document.allowsAutocorrection = true
+        let result = engine(document)
+        result.settings.style = style
+        result.correctionProvider = { slips[$0] }
+        return (result, document)
+    }
+
+    /// A contraction typed without its apostrophe has one right answer, so it
+    /// needs no spelling service, in either style.
+    @Test(arguments: [("dont", "don't "), ("Dont", "Don't "), ("I cant", "I can't "), ("youre", "you're "),
+                      ("Youre", "You're "), ("ive", "I've "), ("Ive", "I've "), ("so thats", "so that's "),
+                      ("we shouldve", "we should've "), ("yall", "y'all ")], [KeyboardStyle.code, .everyday])
+    func contractionsTypedWithoutTheApostropheGetIt(_ example: (String, String), style: KeyboardStyle) {
+        let (editor, document) = fixture(example.0, style: style, slips: [:])
+        editor.type(" ")
+        #expect(document.text == example.1)
+    }
+
+    /// Spellings that are words themselves, and shouted or mixed capitals, stay as typed.
+    @Test(arguments: ["its", "well", "were", "ill", "id", "wed", "shed", "hell", "shell", "lets", "DONT", "dOnt", "hi'm"])
+    func ambiguousSpellingsAreLeftToThePerson(_ word: String) {
+        let (editor, document) = fixture(word, slips: [:])
+        editor.type(" ")
+        #expect(document.text == word + " ")
+    }
+
+    /// A person's own word wins over the built-in contractions.
+    @Test func aSavedWordIsNotTurnedIntoAContraction() {
+        let (editor, document) = fixture("wont", slips: [:])
+        editor.vocabulary = UserVocabulary(["wont"])
+        editor.type(" ")
+        #expect(document.text == "wont ")
+    }
+
+    /// In the Everyday style "i" is the pronoun. In code it is a loop
+    /// counter, and "im" may be a name, so the Code style leaves both alone.
+    @Test(arguments: [("i", "I "), ("then i", "then I "), ("im", "I'm "), ("Im", "I'm "), ("i'm", "I'm "),
+                      ("i\u{2019}m", "I\u{2019}m "), ("i'll", "I'll "), ("i've", "I've "), ("i'd", "I'd ")])
+    func theLonePronounIsCapitalizedInEverydayOnly(_ example: (String, String)) {
+        let (everyday, prose) = fixture(example.0, slips: [:])
+        everyday.type(" ")
+        #expect(prose.text == example.1)
+        let (code, source) = fixture(example.0, style: .code, slips: [:])
+        code.type(" ")
+        #expect(source.text == example.0 + " ")
+    }
+
+    /// Sentence punctuation ends a word in Everyday as Space does. In code a
+    /// period or a colon is syntax, so only Space corrects there.
+    @Test(arguments: [".", ",", "!", "?", ";", ":"])
+    func punctuationCorrectsTheWordBeforeItInEverydayOnly(_ mark: String) {
+        let (everyday, prose) = fixture("Please teh")
+        everyday.type(mark)
+        #expect(prose.text == "Please the" + mark)
+        let (code, source) = fixture("Please teh", style: .code)
+        code.type(mark)
+        #expect(source.text == "Please teh" + mark)
+    }
+
+    @Test func aCorrectionMadeByPunctuationCanBeTakenBackWithItsMark() {
+        let (backspaced, first) = fixture("Please teh")
+        backspaced.type(".")
+        #expect(first.text == "Please the.")
+        #expect(backspaced.revertibleCorrection?.original == "teh")
+        backspaced.backspace()
+        #expect(first.text == "Please teh")
+        // The declined spelling is kept by the next mark, as by the next space.
+        backspaced.type(".")
+        #expect(first.text == "Please teh.")
+        let (reverted, second) = fixture("Please teh")
+        reverted.type(",")
+        #expect(reverted.revertCorrection())
+        #expect(second.text == "Please teh,")
+        #expect(reverted.revertibleCorrection == nil)
+    }
+
+    /// "i.e." and the start of a web address are not sentences ending.
+    @Test func abbreviationsAndAddressesStayAsTypedBeforePunctuation() {
+        let (abbreviation, first) = fixture("i", slips: [:])
+        for text in [".", "e", "."] { abbreviation.type(text) }
+        #expect(first.text == "i.e.")
+        let (comma, second) = fixture("i", slips: [:])
+        comma.type(",")
+        #expect(second.text == "I,")
+        for (word, mark) in [("www", "."), ("http", ":"), ("https", ":")] {
+            let (address, document) = fixture(word, slips: [word: "wow"])
+            address.type(mark)
+            #expect(document.text == word + mark)
+        }
+        // A word after a period with no space is part of a name or an address.
+        let (domain, third) = fixture("example.teh")
+        domain.type(".")
+        #expect(third.text == "example.teh.")
+    }
+
+    /// "if", "for" and "let" begin statements in code and sentences in a message.
+    @Test(arguments: ["if teh", "for teh", "let teh", "return teh", "echo teh"])
+    func aSentenceMayBeginWithACodeWordInEveryday(_ source: String) {
+        let (everyday, prose) = fixture(source)
+        everyday.type(" ")
+        #expect(prose.text == String(source.dropLast(3)) + "the ")
+        let (code, literal) = fixture(source, style: .code)
+        code.type(" ")
+        #expect(literal.text == source + " ")
+    }
+
+    @Test func aTrackedWordContinuesThroughItsApostrophe() {
+        // With no right context, only a word seen typed whole is corrected.
+        let document = AutocorrectionProxy("")
+        document.omitsRightContext = true
+        let editor = engine(document)
+        editor.settings.style = .everyday
+        for character in "i'm" { editor.type(String(character)) }
+        editor.type(" ")
+        #expect(document.memory.text == "I'm ")
+        // An apostrophe never starts a tracked word.
+        let quoted = AutocorrectionProxy("")
+        quoted.omitsRightContext = true
+        let other = engine(quoted)
+        other.settings.style = .everyday
+        other.settings.autoPair = false
+        for character in "'teh" { other.type(String(character)) }
+        other.type(" ")
+        #expect(quoted.memory.text == "'teh ")
+    }
+
+    @Test func thePendingCorrectionSaysWhatSpaceWillDoWithoutDoingIt() {
+        let document = MemoryDocument(text: "Please teh")
+        document.allowsAutocorrection = true
+        let editor = engine(document)
+        var calls = 0, previews = 0
+        editor.correctionProvider = { word in
+            calls += 1
+            if editor.isPreviewingCorrection { previews += 1 }
+            return ["teh": "the"][word]
+        }
+        let pending = editor.pendingCorrection
+        #expect(pending?.original == "teh" && pending?.corrected == "the")
+        // Asking again for the same text does not consult the service again.
+        #expect(editor.pendingCorrection?.corrected == "the")
+        #expect(calls == 1 && previews == 1)
+        #expect(document.text == "Please teh")
+        #expect(!editor.isPreviewingCorrection)
+        // Space then does exactly that, as a real correction.
+        editor.type(" ")
+        #expect(document.text == "Please the ")
+        #expect(calls == 2 && previews == 1)
+        #expect(editor.pendingCorrection == nil)
+        // Fixed spellings are previewed too, and need no service.
+        let (fixed, _) = fixture("dont", slips: [:])
+        #expect(fixed.pendingCorrection?.corrected == "don't")
+    }
+
+    @Test func nothingIsPendingWhereSpaceWouldCorrectNothing() {
+        let (known, _) = fixture("Please the")
+        #expect(known.pendingCorrection == nil)
+        let (off, _) = fixture("Please teh")
+        off.settings.autocorrectProse = false
+        #expect(off.pendingCorrection == nil)
+        let (code, _) = fixture("let teh", style: .code)
+        #expect(code.pendingCorrection == nil)
+        let (changed, document) = fixture("Please teh")
+        #expect(changed.pendingCorrection != nil)
+        // The answer follows the text, not the last question.
+        document.insert("m")
+        #expect(changed.pendingCorrection == nil)
+        document.deleteBackward()
+        #expect(changed.pendingCorrection?.corrected == "the")
+        changed.vocabulary = UserVocabulary(["teh"])
+        #expect(changed.pendingCorrection == nil)
+    }
+
+    @Test func keepingTheTypedWordDeclinesTheCorrection() {
+        let (editor, document) = fixture("Please teh")
+        #expect(editor.keepTypedWord())
+        #expect(document.text == "Please teh ")
+        #expect(editor.revertibleCorrection == nil)
+        // Declined once: the same slip is still corrected next time.
+        document.insert("teh")
+        #expect(editor.pendingCorrection?.corrected == "the")
+        // Declined twice: it is not offered again.
+        #expect(editor.keepTypedWord())
+        document.insert("teh")
+        #expect(editor.pendingCorrection == nil)
+        editor.type(" ")
+        #expect(document.text == "Please teh teh teh ")
+        // With nothing to decline, nothing is typed.
+        let (plain, text) = fixture("Please the")
+        #expect(!plain.keepTypedWord())
+        #expect(text.text == "Please the")
+    }
+
     @Test func selectionUnavailableContextAndAdjacentWordStayLiteral() {
         let selected = MemoryDocument(text: "teh", selection: NSRange(location: 0, length: 3))
         selected.allowsAutocorrection = true

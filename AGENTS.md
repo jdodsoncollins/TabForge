@@ -43,9 +43,9 @@ Input and layout changes need coverage across a narrow phone, landscape phone, i
 - Keep `KeyboardCore` free of UIKit. Extend `TextDocument` or its adapters when a platform capability is needed.
 - Treat proxy context as partial and nullable. Never interpret missing text as proof of a document boundary. Decline destructive edits when the required range or cursor movement cannot be verified.
 - Respect UTF-16 offsets for UIKit selection and movement, and composed-character boundaries for user-facing character operations. Test emoji and combining marks when touching these paths.
-- Preserve release-inside/cancellation behavior, overlapping presses, modifier snapshots, and deferred grid rebuilds while keys are held. Do not turn typing into an exclusive-touch interaction.
+- Preserve release-inside/cancellation behavior, overlapping presses, rollover (a held character key is typed when the next key goes down, and its own release then types nothing), modifier snapshots, and deferred grid rebuilds while keys are held. Do not turn typing into an exclusive-touch interaction.
 - Keep Code editor, Terminal, and Remote desktop behavior explicit. Text insertion is not hardware-key injection. Do not silently send unsupported shortcuts as ordinary characters.
-- Leave autocorrection and swipe opt-in. Respect host field traits and profile restrictions. Keep immediate correction rejection safe across cursor changes and host callbacks.
+- Leave autocorrection and swipe opt-in. Respect host field traits and profile restrictions. Keep immediate correction rejection safe across cursor changes and host callbacks. The suggestion bar's preview must come from the same code path as the correction, so the two cannot disagree, and a preview must never learn from or act on the word.
 
 ## Privacy and dependencies
 

@@ -19,14 +19,24 @@ public final class EditingEngine {
     /// The word before the one being passed to `correctionProvider`, in
     /// lowercase, when they share a sentence. Set only for that call.
     public internal(set) var correctionPreviousWord: String?
+    /// True while `correctionProvider` is asked what a correction would be,
+    /// for the suggestion bar, without one being made. A provider must not
+    /// learn from or act on such a call.
+    public internal(set) var isPreviewingCorrection = false
     /// Bundled words for English suggestions. Optional so the keyboard can run
     /// without it when memory is short.
-    public var lexicon: Lexicon?
+    public var lexicon: Lexicon? {
+        didSet { autocorrectionState.preview = nil }
+    }
     /// Bundled word pairs, for context-aware correction and next-word
     /// suggestions. Optional for the same reason.
-    public var wordPairs: WordPairModel?
+    public var wordPairs: WordPairModel? {
+        didSet { autocorrectionState.preview = nil }
+    }
     /// Words that are never corrected and whose capitals are restored.
-    public var vocabulary = UserVocabulary()
+    public var vocabulary = UserVocabulary() {
+        didSet { autocorrectionState.preview = nil }
+    }
     var autocorrectionState = AutocorrectionState()
     var snippetSession: SnippetSession?
     /// Words whose correction the person undid, by lowercase spelling. Kept in
@@ -40,7 +50,7 @@ public final class EditingEngine {
     /// `touch` is where the key was tapped, in the platform layer's key
     /// coordinate space. It is kept only while the current word is tracked.
     public func type(_ text: String, touch: SwipePoint? = nil) {
-        if text == " ", autocorrectBeforeSpace() { return }
+        if AutocorrectionPolicy.endsWord(text, prose: writesProse), autocorrect(before: text) { return }
         let trackedWord = prepareAutocorrectionTracking(for: text, touch: touch)
         defer { finishAutocorrectionTracking(trackedWord) }
         // Ordinary text never participates in delimiter pairing. In a native
@@ -198,7 +208,7 @@ public final class EditingEngine {
     }
 
     /// Everyday writing rather than code: the Everyday style, in an editor.
-    private var writesProse: Bool { settings.style == .everyday }
+    var writesProse: Bool { settings.style == .everyday }
 
     public var completions: [String] {
         guard settings.suggestions, settings.smartEditingEnabled else { return [] }

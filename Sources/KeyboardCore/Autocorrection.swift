@@ -396,8 +396,13 @@ extension EditingEngine {
         let letter = text.count == 1 && text.first.map(AutocorrectionPolicy.isASCIILetter) == true
         // An apostrophe continues a word being typed ("i'm"); it never starts one.
         let apostrophe = previous != nil && text.count == 1 && text.first.map(AutocorrectionPolicy.isApostrophe) == true
-        guard canAutocorrect, letter || apostrophe,
-              let before = document.contextBeforeInput(maximumCharacters: AutocorrectionPolicy.anchorLimit + 32) else { return nil }
+        guard canAutocorrect, letter || apostrophe else { return nil }
+        // A host reports an empty field as missing context, not as empty
+        // context, so the first word of a message begins with nothing to read.
+        // The word may start there: `matches` keeps it only while the host
+        // shows the typed letters with nothing before them, which a host that
+        // hides its text, or had text there after all, never does.
+        let before = document.contextBeforeInput(maximumCharacters: AutocorrectionPolicy.anchorLimit + 32) ?? ""
         let after = document.contextAfterInput(maximumCharacters: AutocorrectionPolicy.anchorLimit)
         if var previous, previous.original.count < 32, matches(previous, suffix: previous.original) {
             previous.original += text
@@ -416,8 +421,14 @@ extension EditingEngine {
     }
 
     private func matches(_ word: AutocorrectionState.Word, suffix: String) -> Bool {
-        document.selectedText == nil && document.autocorrectionContextIdentifier == word.identifier &&
-            document.contextBeforeInput(maximumCharacters: max(1, word.leftAnchor.count + suffix.count)) == word.leftAnchor + suffix &&
-            document.contextAfterInput(maximumCharacters: AutocorrectionPolicy.anchorLimit) == word.rightAnchor
+        guard document.selectedText == nil, document.autocorrectionContextIdentifier == word.identifier else { return false }
+        // A word with nothing before it must still be all the host shows when
+        // asked for one character more: text appearing in front of it means
+        // the word never began at the edge it seemed to.
+        let length = word.leftAnchor.isEmpty ? suffix.count + 1 : word.leftAnchor.count + suffix.count
+        guard document.contextBeforeInput(maximumCharacters: length) == word.leftAnchor + suffix else { return false }
+        // Nothing after the cursor reads as missing in one host and as empty
+        // in another, and a field can change between the two as it fills.
+        return (document.contextAfterInput(maximumCharacters: AutocorrectionPolicy.anchorLimit) ?? "") == (word.rightAnchor ?? "")
     }
 }

@@ -387,6 +387,64 @@ struct AutocorrectionTests {
         #expect(partial.memory.text == "teh ")
     }
 
+    @Test func theFirstWordOfAnEmptyHostFieldIsCorrected() {
+        // UIKit reports an empty field, and the end of the text, as missing
+        // context rather than as empty context.
+        let document = AutocorrectionProxy("")
+        document.reportsNothingAsMissing = true
+        let editor = engine(document)
+        for letter in "teh" { editor.type(String(letter)) }
+        editor.type(" ")
+        #expect(document.memory.text == "the ")
+        editor.backspace()
+        #expect(document.memory.text == "teh")
+        let chat = AutocorrectionProxy("")
+        chat.reportsNothingAsMissing = true
+        let prose = engine(chat)
+        prose.settings.style = .everyday
+        for letter in "Dont" { prose.type(String(letter)) }
+        prose.type(".")
+        #expect(chat.memory.text == "Don't.")
+    }
+
+    @Test func missingContextIsNoWordStartWhenTheHostHadTextThere() {
+        // The host shows "pre" only once the first letter is in.
+        let document = AutocorrectionProxy("pre")
+        document.reportsNothingAsMissing = true
+        document.hidesLeftContextUntilTyped = true
+        let editor = engine(document)
+        for letter in "teh" { editor.type(String(letter)) }
+        editor.type(" ")
+        #expect(document.memory.text == "preteh ")
+        // A host that never shows its text stays literal.
+        let hidden = MemoryDocument(text: "")
+        hidden.allowsAutocorrection = true
+        hidden.exposesContext = false
+        let literal = engine(hidden)
+        for letter in "teh" { literal.type(String(letter)) }
+        literal.type(" ")
+        #expect(hidden.text == "teh ")
+    }
+
+    @Test func replacingAFieldsOnlyTextEndsAtMissingContext() {
+        // A calculator result, an emoji name or a correction can replace
+        // everything in the field. Emptied, the field reads as missing.
+        let sum = AutocorrectionProxy("2+2")
+        sum.reportsNothingAsMissing = true
+        #expect(sum.replaceTextBeforeCursor("2+2", with: "4"))
+        #expect(sum.memory.text == "4")
+        let removed = AutocorrectionProxy("word")
+        removed.reportsNothingAsMissing = true
+        #expect(removed.replaceTextBeforeCursor("word", with: ""))
+        #expect(removed.memory.text.isEmpty)
+        // Missing context while part of the text is still expected proves nothing.
+        let hidden = AutocorrectionProxy("2+2")
+        hidden.reportsNothingAsMissing = true
+        hidden.hidesLeftContextAfterDeleting = true
+        #expect(!hidden.replaceTextBeforeCursor("2+2", with: "4"))
+        #expect(hidden.memory.text == "2+")
+    }
+
     @Test func slidingContextCommitsOneSeparatorAndDeclinesUnverifiedUndo() {
         let document = AutocorrectionProxy("a teh", limit: 4)
         let editor = engine(document)
@@ -555,6 +613,14 @@ private final class AutocorrectionProxy: TextDocument {
     var capacity: Int?
     var transformedInsertion: (String, String)?
     var omitsRightContext = false
+    /// As UIKit does: no text on a side of the cursor reads as missing
+    /// context, not as empty context.
+    var reportsNothingAsMissing = false
+    /// The text before the cursor stays hidden until something is typed.
+    var hidesLeftContextUntilTyped = false
+    /// The text before the cursor is hidden once anything has been deleted.
+    var hidesLeftContextAfterDeleting = false
+    private var insertions = 0
     private var deletions = 0
     var deletionCount: Int { deletions }
     var allowsAutocorrection: Bool { true }
@@ -563,10 +629,20 @@ private final class AutocorrectionProxy: TextDocument {
         memory = MemoryDocument(text: text)
         self.limit = limit
     }
-    var before: String? { memory.before.map { String($0.suffix(limit)) } }
-    var after: String? { omitsRightContext ? nil : memory.after.map { String($0.prefix(limit)) } }
+    var before: String? {
+        if hidesLeftContextUntilTyped && insertions == 0 { return nil }
+        if hidesLeftContextAfterDeleting && deletions > 0 { return nil }
+        let visible = memory.before.map { String($0.suffix(limit)) }
+        return reportsNothingAsMissing && visible?.isEmpty == true ? nil : visible
+    }
+    var after: String? {
+        if omitsRightContext { return nil }
+        let visible = memory.after.map { String($0.prefix(limit)) }
+        return reportsNothingAsMissing && visible?.isEmpty == true ? nil : visible
+    }
     var selectedText: String? { memory.selectedText }
     func insert(_ text: String) {
+        insertions += 1
         if text == ignoredInsertion {
             if let shrunkenLimitAfterIgnoredInsertion { limit = shrunkenLimitAfterIgnoredInsertion }
             return

@@ -73,9 +73,15 @@ public extension TextDocument {
         let identifier = autocorrectionContextIdentifier
         var remaining = expected
         func matches(_ suffix: String) -> Bool {
-            selectedText == nil && autocorrectionContextIdentifier == identifier &&
-                contextBeforeInput(maximumCharacters: max(1, anchor.count + suffix.count)) == anchor + suffix &&
-                contextAfterInput(maximumCharacters: 32) == after
+            guard selectedText == nil, autocorrectionContextIdentifier == identifier else { return false }
+            let visible = contextBeforeInput(maximumCharacters: max(1, anchor.count + suffix.count))
+            // A host reports nothing on one side of the cursor as missing
+            // context, not as empty context: UIKit does for an empty field.
+            // Deleting a field's only text therefore ends at missing context,
+            // which matches only where nothing at all is expected. Any text
+            // the host shows there instead is still a mismatch.
+            guard visible == anchor + suffix || (visible == nil && anchor.isEmpty && suffix.isEmpty) else { return false }
+            return (contextAfterInput(maximumCharacters: 32) ?? "") == (after ?? "")
         }
         func restoreDeletedSuffix() {
             guard remaining.count < expected.count, matches(remaining) else { return }
@@ -103,7 +109,7 @@ public extension TextDocument {
         // anchor, then remove only that verified text before restoring the
         // original spelling. A shortened or unavailable context is not proof.
         guard selectedText == nil, autocorrectionContextIdentifier == identifier,
-              contextAfterInput(maximumCharacters: 32) == after,
+              (contextAfterInput(maximumCharacters: 32) ?? "") == (after ?? ""),
               let actual = contextBeforeInput(maximumCharacters: anchor.count + 64) else { return false }
         let inserted: String
         if anchor.isEmpty {

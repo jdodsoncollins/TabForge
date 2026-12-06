@@ -138,6 +138,29 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, initial + "as")
     }
 
+    func testTapLearningSettingsOpenWithTheirStatus() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--show-keyboard"]
+        app.launch()
+        let gear = app.buttons["keyboard.quickSettings"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        gear.tap()
+        app.buttons["Editing preferences"].tap()
+        // Menu rows add their subtitles to the accessibility label, so match
+        // the start. Built when Editing preferences opens, so it is current.
+        func row(_ title: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        }
+        let tapLearning = row("Tap learning")
+        XCTAssertTrue(tapLearning.waitForExistence(timeout: 5))
+        // Autocorrect is off by default, and the row says what it needs.
+        XCTAssertTrue(tapLearning.label.hasSuffix("needs Autocorrect prose"), tapLearning.label)
+        tapLearning.tap()
+        XCTAssertTrue(row("Learn my tap positions").waitForExistence(timeout: 5))
+        XCTAssertTrue(row("Learns in TabForge in other apps").exists)
+        XCTAssertTrue(row("Suggestions don’t learn from typing").exists)
+    }
+
     func testThemeSettingsPreviewAndSelection() {
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting", "--show-keyboard"]

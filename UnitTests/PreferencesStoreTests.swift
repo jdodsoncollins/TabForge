@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Testing
 import KeyboardCore
 @testable import ScriptKeyboard
@@ -154,6 +155,57 @@ struct PreferencesStoreTests {
         #expect(try record(in: local.defaults).settings == KeyboardSettings())
         #expect(local.defaults.string(forKey: "playground.draft") == "synthetic draft")
         #expect(PreferencesStore(local: local.defaults).settings == KeyboardSettings())
+    }
+
+    @Test func learnedTapsAreErasedWhenLearningWasTurnedOffWhileTheKeyboardWasClosed() throws {
+        let local = try IsolatedDefaults()
+        defer { local.remove() }
+        let store = PreferencesStore(local: local.defaults)
+        store.settings.learnTapPositions = true
+        var adaptation = TouchAdaptation()
+        // The center of "e" in the fallback QWERTY geometry.
+        let used = adaptation.record(letter: "e", touch: SwipePoint(x: 2, y: 0), geometry: .qwerty)
+        #expect(used)
+        store.saveTouchAdaptation(adaptation)
+        #expect(!PreferencesStore(local: local.defaults).loadTouchAdaptation().isEmpty)
+
+        // The app turns learning off; the next keyboard process opens with it off.
+        store.settings.learnTapPositions = false
+        let reopened = PreferencesStore(local: local.defaults)
+        _ = CodingKeyboardView(document: MemoryDocument(), preferences: reopened)
+        reopened.settings.learnTapPositions = true
+        #expect(reopened.loadTouchAdaptation().isEmpty)
+    }
+
+    @Test func tapLearningSettingsSayWhetherItIsLearningInThisField() throws {
+        let local = try IsolatedDefaults()
+        defer { local.remove() }
+        let store = PreferencesStore(local: local.defaults)
+        store.settings.autocorrectProse = true
+        store.settings.learnTapPositions = true
+        let document = MemoryDocument()
+        let keyboard = CodingKeyboardView(document: document, preferences: store)
+        func titles(_ menu: UIMenu) -> [String] {
+            menu.children.flatMap { ($0 as? UIMenu)?.children ?? [$0] }.compactMap { ($0 as? UIAction)?.title }
+        }
+
+        document.allowsAutocorrection = false
+        var menu = keyboard.tapLearningMenu()
+        #expect(menu.subtitle == "On · paused in this field")
+        #expect(titles(menu).contains("Paused: this field turns autocorrect off"))
+
+        document.allowsAutocorrection = true
+        menu = keyboard.tapLearningMenu()
+        #expect(menu.subtitle == "Learning · getting started")
+        #expect(titles(menu).contains("Learning in this field"))
+        #expect(titles(menu).contains("No words yet since the keyboard opened"))
+        #expect(titles(menu).contains("Getting started: about 12 more taps before autocorrect uses it"))
+
+        store.settings.learnTapPositions = false
+        keyboard.applySettings()
+        menu = keyboard.tapLearningMenu()
+        #expect(menu.subtitle == "Off")
+        #expect(!titles(menu).contains("Forget what it learned"))
     }
 
     @Test func theKeyboardAdoptsAppChangesAndKeepsItsOwn() throws {

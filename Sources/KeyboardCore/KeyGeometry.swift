@@ -89,17 +89,27 @@ public struct TouchAdaptation: Codable, Equatable, Sendable {
 
     public var isEmpty: Bool { overall.samples == 0 }
 
+    /// Whether corrections use anything learned yet. Until a letter has
+    /// enough taps of its own it follows the overall tendency.
+    public var isInUse: Bool { overall.samples >= Self.minimumSamples }
+
+    /// What has been learned, in terms a person can check in settings.
+    public var summary: TapLearningSummary { TapLearningSummary(self) }
+
     /// Records a tap whose intended letter is known, such as a letter in a
-    /// listed word that was accepted without correction.
-    public mutating func record(letter: Character, touch: SwipePoint, geometry: KeyGeometry) {
+    /// listed word that was accepted without correction. Returns false when
+    /// the tap was not used, such as an outlier.
+    @discardableResult
+    public mutating func record(letter: Character, touch: SwipePoint, geometry: KeyGeometry) -> Bool {
         guard let byte = letter.lowercased().first?.asciiValue, let center = geometry.center(byte),
-              touch.x.isFinite, touch.y.isFinite else { return }
+              touch.x.isFinite, touch.y.isFinite else { return false }
         let point = geometry.normalize(touch)
         let dx = point.x - center.x, dy = point.y - center.y
-        guard hypot(dx, dy) <= Self.outlier else { return }
+        guard hypot(dx, dy) <= Self.outlier else { return false }
         let key = String(UnicodeScalar(byte))
         keys[key] = Self.update(keys[key] ?? Offset(), dx: dx, dy: dy)
         overall = Self.update(overall, dx: dx, dy: dy)
+        return true
     }
 
     private static func update(_ offset: Offset, dx: Double, dy: Double) -> Offset {
@@ -124,5 +134,68 @@ public struct TouchAdaptation: Codable, Equatable, Sendable {
         guard let center = geometry.center(letter) else { return nil }
         let offset = offset(for: letter)
         return SwipePoint(x: center.x + offset.dx, y: center.y + offset.dy)
+    }
+}
+
+/// What tap learning holds, worked out from the stored averages alone so the
+/// keyboard's settings can show it. It adds nothing to what is stored.
+public struct TapLearningSummary: Equatable, Sendable {
+    /// Letters whose own learned offset is in use, in alphabetical order.
+    public let tunedLetters: [Character]
+    /// Whether corrections use what was learned yet.
+    public let isInUse: Bool
+    /// Confirmed taps still needed before corrections use anything.
+    public let tapsBeforeUse: Int
+    /// The overall average offset, in key pitches. Positive is right and down.
+    public let dx: Double
+    public let dy: Double
+
+    public static let letterCount = 26
+
+    init(_ adaptation: TouchAdaptation) {
+        tunedLetters = adaptation.keys
+            .filter { $0.value.samples >= TouchAdaptation.minimumSamples }
+            .compactMap { $0.key.first }.filter { $0.isASCII && $0.isLetter }.sorted()
+        isInUse = adaptation.isInUse
+        tapsBeforeUse = max(0, TouchAdaptation.minimumSamples - adaptation.overall.samples)
+        dx = adaptation.overall.dx
+        dy = adaptation.overall.dy
+    }
+
+    /// Letters still following the overall tendency, in alphabetical order.
+    public var untunedLetters: [Character] {
+        Array("abcdefghijklmnopqrstuvwxyz".filter { !tunedLetters.contains($0) })
+    }
+
+    /// One line on how far learning has come.
+    public var progress: String {
+        guard isInUse else {
+            return "Getting started: about \(tapsBeforeUse) more \(tapsBeforeUse == 1 ? "tap" : "taps") before autocorrect uses it"
+        }
+        return tunedLetters.count == Self.letterCount
+            ? "All \(Self.letterCount) letters tuned"
+            : "\(tunedLetters.count) of \(Self.letterCount) letters tuned"
+    }
+
+    /// Which letters are still learning, when there are few enough to list.
+    public var remaining: String? {
+        let letters = untunedLetters
+        guard isInUse, !letters.isEmpty else { return nil }
+        guard letters.count <= 8 else {
+            return "Each letter is tuned after \(TouchAdaptation.minimumSamples) taps of its own; until then it follows your overall habit"
+        }
+        return "Still learning: " + letters.map(String.init).joined(separator: ", ")
+    }
+
+    /// The overall habit it learned, such as tapping a little low. Nil until in use.
+    public var habit: String? {
+        guard isInUse else { return nil }
+        let threshold = 0.05
+        let vertical = abs(dy) >= threshold ? (dy > 0 ? "low" : "high") : nil
+        let horizontal = abs(dx) >= threshold ? (dx > 0 ? "to the right" : "to the left") : nil
+        let parts = [vertical, horizontal].compactMap { $0 }
+        guard !parts.isEmpty else { return "Your taps land near the middle of each key" }
+        let size = max(abs(dx), abs(dy)) < 0.15 ? "a little " : ""
+        return "Your taps land " + size + parts.joined(separator: " and ")
     }
 }

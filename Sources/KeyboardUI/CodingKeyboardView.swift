@@ -2830,9 +2830,14 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     private var hostedBySystemKeyboard: Bool {
         (superview as? UIInputView)?.inputViewStyle == .keyboard
     }
+    /// iOS drops a keyboard extension's touches on pixels it leaves fully
+    /// clear, so a tap in the gap between keys would type nothing. Where the
+    /// system material should show through, paint a fill too faint to see.
+    static let touchableClear = UIColor(white: 1, alpha: 0.01)
     private func applyBackground() {
         let hosted = hostedBySystemKeyboard
-        backgroundColor = palette.surface(hostedBySystemKeyboard: hosted)
+        let surface = palette.surface(hostedBySystemKeyboard: hosted)
+        backgroundColor = surface.resolvedColor(with: traitCollection).cgColor.alpha == 0 ? Self.touchableClear : surface
         isOpaque = !(palette.matchesSystem && hosted)
     }
     override func didMoveToSuperview() {

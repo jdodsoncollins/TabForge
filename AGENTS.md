@@ -41,7 +41,7 @@ Input and layout changes need coverage across a narrow phone, landscape phone, i
 
 - Keep UIKit work on the main actor and preserve Swift 6 concurrency checks.
 - Keep `KeyboardCore` free of UIKit. Extend `TextDocument` or its adapters when a platform capability is needed.
-- Treat proxy context as partial and nullable. Never interpret missing text as proof of a document boundary. Decline destructive edits when the required range or cursor movement cannot be verified.
+- Treat proxy context as partial and nullable. Never interpret missing text as proof of a document boundary. Decline destructive edits when the required range or cursor movement cannot be verified. UIKit reports an empty field as missing context, not as an empty string, and test documents do the opposite: cover both. The two places that read missing context as empty are deliberate and narrow: a word this keyboard typed in full may begin there only while the host shows it with nothing before it, and `replaceTextBeforeCursor` accepts it only after deleting everything it could see.
 - Respect UTF-16 offsets for UIKit selection and movement, and composed-character boundaries for user-facing character operations. Test emoji and combining marks when touching these paths.
 - Preserve release-inside/cancellation behavior, overlapping presses, rollover (a held character key is typed when the next key goes down, and its own release then types nothing), modifier snapshots, and deferred grid rebuilds while keys are held. Do not turn typing into an exclusive-touch interaction.
 - Keep Code editor, Terminal, and Remote desktop behavior explicit. Text insertion is not hardware-key injection. Do not silently send unsupported shortcuts as ordinary characters.

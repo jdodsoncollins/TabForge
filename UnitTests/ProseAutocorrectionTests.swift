@@ -36,6 +36,39 @@ final class ProseAutocorrectionTests: XCTestCase {
         XCTAssertEqual(requests, 2, "Visible keyboards must reload protection after memory cleanup")
     }
 
+    func testAnUnansweredLexiconStopsHoldingCorrectionBack() throws {
+        let suite = "TabForge.LexiconUnanswered.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PreferencesStore(local: defaults)
+        preferences.settings.autocorrectProse = true
+        let document = MemoryDocument(text: "teh")
+        document.allowsAutocorrection = true
+        let keyboard = CodingKeyboardView(document: document, preferences: preferences)
+        keyboard.requiresSupplementaryLexicon = true
+        var requests = 0
+        keyboard.onPrepareAutocorrection = { requests += 1 }
+
+        XCTAssertNil(keyboard.engine.correctionProvider?("foo_bar"))
+        XCTAssertEqual(requests, 1, "A word that finds no lexicon asks for it")
+
+        // iOS never answered. The extension gives up waiting, and from then on
+        // a word is looked at instead of asking again.
+        XCTAssertTrue(keyboard.correctWithoutSupplementaryLexicon())
+        XCTAssertNil(keyboard.engine.correctionProvider?("foo_bar"))
+        XCTAssertEqual(requests, 1)
+        XCTAssertFalse(keyboard.correctWithoutSupplementaryLexicon(), "Nothing is left to wait for")
+
+        // Cleanup forgets the decision with everything else, so a keyboard
+        // shown again asks iOS afresh.
+        keyboard.releaseTransientResources()
+        XCTAssertNil(keyboard.engine.correctionProvider?("foo_bar"))
+        XCTAssertEqual(requests, 2)
+
+        preferences.settings.autocorrectProse = false
+        XCTAssertFalse(keyboard.correctWithoutSupplementaryLexicon(), "Correction that is off stays off")
+    }
+
     func testHostTraitsOptOutAndStructuredFieldsStayLiteral() {
         XCTAssertFalse(HostAutocorrectionTraits.allows(autocorrection: nil, keyboardType: .default, secure: false, contentType: nil))
         XCTAssertFalse(HostAutocorrectionTraits.allows(autocorrection: .default, keyboardType: nil, secure: false, contentType: nil))

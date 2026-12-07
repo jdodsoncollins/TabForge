@@ -327,6 +327,74 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, initial + "{{}")
     }
 
+    /// Build 25 froze here on a closed Duo: with Everyday chosen in Settings
+    /// before the keyboard first opened, the keyboard and UIKit traded two
+    /// heights without end, and the app never came back. The keyboard must
+    /// open at the height the gear menu gives the same style, keep it, and
+    /// type. Run this on the closed Duo as well as on a phone.
+    func testEverydayChosenInSettingsOpensAtOneHeightInThePlayground() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launch()
+        app.buttons["Settings"].firstMatch.tap()
+        let typing = app.descendants(matching: .any)["settings.typing"].firstMatch
+        XCTAssertTrue(typing.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !typing.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        typing.tap()
+        let style = app.segmentedControls["typing.style"]
+        XCTAssertTrue(style.waitForExistence(timeout: 5))
+        style.buttons["Everyday"].tap()
+        XCTAssertTrue(style.buttons["Everyday"].isSelected)
+        app.buttons["Playground"].firstMatch.tap()
+
+        let editor = app.textViews["playground.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.tap()
+        let key: (String) -> XCUIElement = { app.descendants(matching: .any)["key.\($0)"].firstMatch }
+        let surface = app.otherElements["keyboard.surface"].firstMatch
+        XCTAssertTrue(key("q").waitForExistence(timeout: 10), "The keyboard opens")
+        XCTAssertTrue(app.descendants(matching: .any)["keyboard.suggestions"].firstMatch.exists,
+                      "Everyday always shows the suggestion bar")
+        let opened = surface.frame
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(surface.frame, opened, "The keyboard keeps one height")
+        XCTAssertLessThanOrEqual(opened.maxY, app.frame.maxY + 0.5)
+        // Every letter row is on screen, inside the keyboard.
+        for title in ["q", "a", "z"] {
+            XCTAssertTrue(key(title).isHittable, title)
+            XCTAssertLessThanOrEqual(key(title).frame.maxY, opened.maxY + 0.5, title)
+        }
+        let space = key("space").frame
+        let before = (editor.value as? String ?? "").count
+        key("q").tap()
+        XCTAssertEqual((editor.value as? String ?? "").count, before + 1, "A key types")
+
+        // The gear menu's way to the same style ends at the same height,
+        // with the bottom row in the same place. A keyboard without a toolbar
+        // offers the same menu in its suggestion bar.
+        let gear = {
+            let toolbar = app.buttons["keyboard.quickSettings"]
+            return toolbar.exists && toolbar.isHittable ? toolbar : app.buttons["keyboard.suggestions.settings"]
+        }
+        gear().tap()
+        tapMenuOption("Keyboard style", app: app, labelBegins: true)
+        // With its comma: the item's label goes on with its subtitle, and a
+        // bare "Code" would also match "Code suggestions".
+        tapMenuOption("Code,", app: app, labelBegins: true)
+        XCTAssertTrue(key("q").waitForExistence(timeout: 10))
+        gear().tap()
+        tapMenuOption("Keyboard style", app: app, labelBegins: true)
+        tapMenuOption("Everyday", app: app, labelBegins: true)
+        XCTAssertTrue(app.descendants(matching: .any)["keyboard.suggestions"].firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(surface.frame, opened, "Both ways to Everyday give one height")
+        XCTAssertEqual(key("space").frame, space, "Both ways to Everyday put the bottom row in one place")
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Everyday-playground-keyboard"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testSettingsAndDeepLink() {
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting"]
@@ -341,6 +409,36 @@ final class ScriptKeyboardUITests: XCTestCase {
         let sharing = app.staticTexts["settings.sharingStatus"]
         XCTAssertTrue(sharing.waitForExistence(timeout: 5))
         XCTAssertTrue(sharing.label.hasPrefix("Change settings, words and snippets here"))
+    }
+
+    /// The Playground's keyboard is as tall as it asks to be, also with the
+    /// snippet editor open. Before 2.0.0 (26) UIKit's input host kept it at
+    /// its first height, squeezing rows into a keyboard that wanted more.
+    func testPlaygroundKeyboardGetsTheHeightItRequests() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--show-keyboard", "--layout-diagnostics"]
+        app.launch()
+        let surface = app.otherElements["keyboard.surface"].firstMatch
+        XCTAssertTrue(app.buttons["keyboard.quickSettings"].waitForExistence(timeout: 10))
+        func checkHeight(_ state: String, file: StaticString = #filePath, line: UInt = #line) {
+            let value = surface.value as? String ?? ""
+            let requested = value.split(separator: " ").first { $0.hasPrefix("requested=") }
+                .flatMap { Double($0.dropFirst("requested=".count)) }
+            guard let requested else { return XCTFail("No requested height in \(value)", file: file, line: line) }
+            XCTAssertEqual(Double(surface.frame.height), requested, accuracy: 0.5, state, file: file, line: line)
+        }
+        checkHeight("First open")
+        app.buttons["keyboard.quickSettings"].tap()
+        app.buttons["Snippets"].tap()
+        app.buttons["Manage snippets"].tap()
+        app.buttons["Add snippet"].tap()
+        XCTAssertTrue(app.segmentedControls["snippet.field"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        checkHeight("Snippet editor open")
+        app.buttons["snippet.cancel"].tap()
+        XCTAssertFalse(app.segmentedControls["snippet.field"].waitForExistence(timeout: 2))
+        Thread.sleep(forTimeInterval: 1)
+        checkHeight("Snippet editor closed")
     }
 
     func testLocalSnippetEditorSavesSeparatelyFromInsertion() {
@@ -457,8 +555,13 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, initial)
     }
 
-    private func tapMenuOption(_ title: String, app: XCUIApplication) {
-        let option = app.buttons[title].firstMatch
+    /// `labelBegins` finds an item whose label carries more than its title:
+    /// a submenu's current value ("Keyboard style · Code") or, from iOS 27.2,
+    /// an action's subtitle.
+    private func tapMenuOption(_ title: String, app: XCUIApplication, labelBegins: Bool = false) {
+        let option = labelBegins
+            ? app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            : app.buttons[title].firstMatch
         let menu = app.collectionViews.firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         // UIKit anchors this long keyboard menu at its bottom. Its initial

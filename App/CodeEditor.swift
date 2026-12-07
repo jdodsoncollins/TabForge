@@ -116,6 +116,13 @@ final class EditorSession {
 
 @MainActor
 private final class EditorKeyboardInputView: KeyClickInputView {
+    /// The frame height the view has before UIKit first installs it. UIKit's
+    /// input host gives an input view the smaller of its fitting size and the
+    /// frame height it had when first installed, so a view installed at the
+    /// keyboard's first request could never grow past it: not for the snippet
+    /// editor, larger keys or a taller screen. Far taller than any keyboard
+    /// height, so the fitting size, `requestedHeight`, always decides.
+    static let firstFrameHeight: CGFloat = 1200
     var requestedHeight: CGFloat = 350 {
         didSet { invalidateIntrinsicContentSize() }
     }
@@ -148,6 +155,13 @@ final class EditorHostView: UIView, UITextViewDelegate, @preconcurrency NSTextSt
     private var lastSelection: NSRange?
     private var lastSelectionRevision: UInt?
     private var keyboardHeight: NSLayoutConstraint?
+    /// What a keyboard height request depends on besides the keyboard's own
+    /// panels: a change here gives the keyboard a fresh start.
+    private struct KeyboardHeightContext: Equatable {
+        var settings: KeyboardSettings
+        var window: CGSize?
+    }
+    private var heightSettler = HeightRequestSettler<KeyboardHeightContext>()
     private let keyboardInputView = EditorKeyboardInputView(frame: .zero, inputViewStyle: .keyboard)
     private var editorFont: UIFont {
         UIFontMetrics(forTextStyle: .body).scaledFont(
@@ -191,7 +205,7 @@ final class EditorHostView: UIView, UITextViewDelegate, @preconcurrency NSTextSt
         keyboardInputView.allowsSelfSizing = true
         keyboardInputView.autoresizingMask = [.flexibleWidth]
         keyboardInputView.requestedHeight = keyboard.desiredHeight
-        keyboardInputView.frame.size.height = keyboard.desiredHeight
+        keyboardInputView.frame.size.height = EditorKeyboardInputView.firstFrameHeight
         keyboard.translatesAutoresizingMaskIntoConstraints = false
         keyboardInputView.addSubview(keyboard)
         NSLayoutConstraint.activate([
@@ -207,11 +221,21 @@ final class EditorHostView: UIView, UITextViewDelegate, @preconcurrency NSTextSt
         keyboard.onOpenSettings = { [weak self] in self?.textView.resignFirstResponder(); openSettings() }
         keyboard.onDismiss = { [weak self] in self?.textView.resignFirstResponder() }
         keyboard.onNextKeyboard = { [weak self] in self?.setCustomKeyboard(false) }
-        keyboard.onHeightChange = { [weak self] height in
-            guard let self, self.keyboardHeight?.constant != height else { return }
+        keyboard.onHeightChange = { [weak self] requested in
+            guard let self else { return }
+            // The request includes the bottom safe-area inset, which UIKit
+            // takes from where this input view sits in its host. Change only
+            // the constraint and the fitting size, and let the host resize to
+            // them. Setting the frame as well made the input view taller than
+            // its host, ran it past the bottom of the screen and took the
+            // inset away; on a closed Duo in Everyday the keyboard then asked
+            // for two heights in turn without end. The settler stays as a
+            // backstop. See `HeightRequestSettler`.
+            let context = KeyboardHeightContext(settings: self.keyboard.preferences.settings, window: self.window?.bounds.size)
+            let height = CGFloat(self.heightSettler.resolve(Double(requested), in: context, at: ProcessInfo.processInfo.systemUptime))
+            guard self.keyboardHeight?.constant != height else { return }
             self.keyboardHeight?.constant = height
             self.keyboardInputView.requestedHeight = height
-            self.keyboardInputView.frame.size.height = height
             self.keyboardInputView.invalidateIntrinsicContentSize()
             self.keyboardInputView.setNeedsLayout()
             // UIKit caches the input window's fitting size across rotation.

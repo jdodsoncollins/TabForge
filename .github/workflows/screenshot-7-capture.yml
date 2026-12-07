@@ -1,0 +1,68 @@
+name: Screenshot 7 capture
+
+# One-off: recapture the Full Access screen (App Store screenshot 7) on
+# simulators, with the current footer text. Runs only on this branch.
+on:
+  push:
+    branches: [claude/screenshot-7-capture]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pick Xcode 27 and list simulators
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "::error::No Xcode 27 on this runner"; exit 1; fi
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcrun simctl list devicetypes | grep -E "iPhone 18 Pro|iPad Pro 11-inch \(M5\)|Duo" || true
+      - name: Build for testing
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project ScriptKeyboard.xcodeproj -scheme ScriptKeyboard \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO | tail -n 60
+          ls build/Build/Products
+      - name: Capture Full Access on each simulator
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(sorted(r,key=lambda x:[int(p) for p in x["version"].split(".")])[-1]["identifier"])')
+          echo "Runtime: $RUNTIME"
+          XCTESTRUN=$(ls build/Build/Products/ScriptKeyboard_*.xctestrun | head -1)
+          mkdir -p out
+          capture() {
+            family="$1"; model="$2"
+            udid=$(xcrun simctl create "TF $family" "$model" "$RUNTIME") || { echo "::warning::No simulator type $model"; return 0; }
+            xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b
+            xcrun simctl ui "$udid" appearance dark
+            TEST_RUNNER_TABFORGE_STORE_SHOTS=1 TEST_RUNNER_TABFORGE_STORE_SHOTS_MODE=fullaccess \
+              xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$udid" \
+              -only-testing:ScriptKeyboardUITests/AppStoreCaptureTests/testCaptureAppStoreScreenshots \
+              -resultBundlePath "out/$family.xcresult" | tail -n 40 || echo "::warning::Capture failed on $family"
+            if [ -d "out/$family.xcresult" ]; then
+              mkdir -p "out/attachments/$family"
+              xcrun xcresulttool export attachments --path "out/$family.xcresult" --output-path "out/attachments/$family" || true
+              ls -la "out/attachments/$family"
+            fi
+            xcrun simctl shutdown "$udid" || true
+          }
+          capture iphone-medium "iPhone 18 Pro"
+          capture ipad-11 "iPad Pro 11-inch (M5)"
+          capture duo-closed "iPhone Duo"
+      - name: Upload captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-7-captures
+          path: out/
+          if-no-files-found: warn

@@ -86,13 +86,28 @@ public enum ToolbarKey: String, CaseIterable, Sendable {
     case escape, tab, control, option, command, deleteLine, pipe, tilde, backtick, backslash, dollar, left, down, up, right
     /// A globe that switches keyboards, for hosts where iOS's own is hard to find.
     case nextKeyboard
-    /// Opens TabForge to dictate, then inserts the text on return.
+    /// Dictates: in the keyboard with Full Access, otherwise by opening
+    /// TabForge and inserting the text on return.
     case dictate
     /// Pastes the clipboard. iOS allows this in a keyboard only with Full Access.
     case paste
-    public static let defaults: [Self] = [.escape, .control, .option, .command, .deleteLine, .left, .down, .up, .right]
+    /// Dictate closes the row, beside the gear, so speaking is one tap away
+    /// and not a menu away. This fills the toolbar: another key can be added
+    /// only in place of one of these.
+    public static let defaults: [Self] = [.escape, .control, .option, .command, .deleteLine, .left, .down, .up, .right, .dictate]
     /// Keeps each toolbar target usable on the narrowest supported phone.
     public static let maximumCount = 10
+    /// The narrowest a toolbar key may be for the default row to keep its
+    /// Dictate key. Below this the default row leaves Dictate to the gear
+    /// menu; a row the person chose is shown as chosen.
+    public static let minimumDefaultKeyWidth = 30.0
+    /// The keys a toolbar `width` points wide shows for `chosen`, which is
+    /// drawn with the gear after it.
+    public static func shown(_ chosen: [Self], width: Double) -> [Self] {
+        let keys = Array(chosen.prefix(maximumCount))
+        guard keys == defaults, width / Double(keys.count + 1) < minimumDefaultKeyWidth else { return keys }
+        return keys.filter { $0 != .dictate }
+    }
     public var title: String {
         switch self {
         case .escape: "Esc"

@@ -1415,6 +1415,11 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         toolbar.frame = CGRect(x: chromeRect.minX, y: contentTop + barHeight, width: chromeRect.width, height: 44)
         toolbar.isHidden = !toolbarShown
         if toolbarShown { arrangeToolbar() }
+        let dictateShown = toolbarShown ? extraToolbarButtons[.dictate]?.isHidden == false : showsBar && !isPreview
+        if dictateShown != dictateButtonShown {
+            dictateButtonShown = dictateShown
+            updateMenus()
+        }
         if !toolbarShown && statusLabel.superview !== self { addSubview(statusLabel) }
         if toolbarShown && statusLabel.superview !== toolbar { toolbar.addSubview(statusLabel) }
         if !toolbarShown && !isCompactHeight { statusLabel.frame = suggestionBar.frame }
@@ -1504,9 +1509,15 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
 
     private var toolbarControls: [UIButton] {
         // Desktop order by default: Escape at the leading edge, then modifiers,
-        // with the arrows toward the trailing side and settings last.
-        preferences.settings.toolbarKeys.prefix(ToolbarKey.maximumCount).compactMap(toolbarButton) + [gearButton]
+        // with the arrows toward the trailing side, then Dictate and settings.
+        // A toolbar too narrow for the default row leaves Dictate to the gear.
+        let width = usableSegments(in: toolbar.frame).reduce(CGFloat.zero) { $0 + $1.width }
+        return ToolbarKey.shown(preferences.settings.toolbarKeys, width: Double(width)).compactMap(toolbarButton) + [gearButton]
     }
+    /// Whether a Dictate button is on screen: in the toolbar, or in the
+    /// suggestion bar where there is no toolbar. The gear menu offers Dictate
+    /// only when none is.
+    private var dictateButtonShown = false
     private var allToolbarButtons: [UIButton] {
         navigationButtons + modifierButtons.map(\.0) + [deleteLineButton, escapeButton, gearButton] + Array(extraToolbarButtons.values)
     }
@@ -2822,7 +2833,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         // away even where the globe is hard to find.
         let nextKeyboard = UIAction(title: "Next keyboard", image: UIImage(systemName: "globe")) { [weak self] _ in self?.onNextKeyboard?() }
         var quick: [UIMenuElement] = [nextKeyboard]
-        if !isPreview {
+        // Dictate has its own button in the toolbar or the bar. The menu
+        // offers it only where neither shows one.
+        if !isPreview && !dictateButtonShown {
             quick.append(UIAction(title: "Dictate", image: UIImage(systemName: "mic")) { [weak self] _ in self?.startDictation() })
         }
         let switching = UIMenu(options: .displayInline, children: quick)

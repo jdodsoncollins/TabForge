@@ -149,6 +149,100 @@ struct KeyboardEverydayTests {
         #expect(!titles(in: plain).contains("the"))
     }
 
+    /// What the space bar shows, and the value VoiceOver reads for it.
+    private func spaceBar(in keyboard: CodingKeyboardView) throws -> (legend: String?, value: String?) {
+        let space = try #require(find("key.space", in: keyboard) as? UIButton)
+        return (space.subviews.compactMap { $0 as? UILabel }.first?.text, space.accessibilityValue)
+    }
+
+    /// The Code style has no bar unless it is turned on, and a short keyboard
+    /// never has one, so the space bar itself says what it is about to change.
+    @Test(arguments: [KeyboardStyle.code, .everyday])
+    func theSpaceBarSaysWhatItWillChangeTheWordTo(_ style: KeyboardStyle) throws {
+        let (keyboard, _, document) = make(text: "Please teh") { $0.style = style; $0.autocorrectProse = true }
+        document.allowsAutocorrection = true
+        keyboard.engine.correctionProvider = { ["teh": "the"][$0] }
+        keyboard.correctionPreviewDelay = .zero
+        let plain = try spaceBar(in: keyboard)
+        #expect(plain.value == nil && keyboard.spacePreview == nil)
+        keyboard.refreshContext()
+        #expect(keyboard.spacePreview == "the")
+        var shown = try spaceBar(in: keyboard)
+        #expect(shown.legend == "→ the" && shown.value == "Changes the word to the")
+        // Saying so changes nothing.
+        #expect(document.text == "Please teh")
+        // Space does what its label said, and the label goes back.
+        try tap("key.space", in: keyboard)
+        #expect(document.text == "Please the ")
+        shown = try spaceBar(in: keyboard)
+        #expect(shown.legend == plain.legend && shown.value == nil && keyboard.spacePreview == nil)
+        // The same slip typed again is announced again, and one more letter
+        // makes it another word, so the promise is withdrawn at once.
+        for key in ["key.t", "key.e", "key.h"] { try tap(key, in: keyboard) }
+        #expect(document.text == "Please the teh")
+        #expect(try spaceBar(in: keyboard).legend == "→ the")
+        try tap("key.m", in: keyboard)
+        #expect(document.text == "Please the tehm")
+        shown = try spaceBar(in: keyboard)
+        #expect(shown.legend == plain.legend && shown.value == nil && keyboard.spacePreview == nil)
+
+        // With autocorrect off, Space changes nothing, so it promises nothing.
+        let (off, _, text) = make(text: "Please teh") { $0.style = style }
+        text.allowsAutocorrection = true
+        off.engine.correctionProvider = { ["teh": "the"][$0] }
+        off.correctionPreviewDelay = .zero
+        off.refreshContext()
+        #expect(off.spacePreview == nil)
+        #expect(try spaceBar(in: off).value == nil)
+    }
+
+    @Test func theSpaceBarSaysItOnAShortKeyboardWhichHasNoBar() throws {
+        let (keyboard, _, document) = make(text: "Please teh") { $0.autocorrectProse = true }
+        document.allowsAutocorrection = true
+        keyboard.engine.correctionProvider = { ["teh": "the"][$0] }
+        keyboard.correctionPreviewDelay = .zero
+        keyboard.refreshContext()
+        #expect(try spaceBar(in: keyboard).legend == "→ the")
+        // A phone turned on its side: the keys are rebuilt and the label stays.
+        keyboard.availableHostSize = CGSize(width: 852, height: 393)
+        keyboard.frame = CGRect(x: 0, y: 0, width: 852, height: keyboard.desiredHeight)
+        keyboard.layoutIfNeeded()
+        relayout(keyboard)
+        #expect(keyboard.isCompactHeight)
+        #expect(find("keyboard.suggestions", in: keyboard)?.isHidden != false)
+        let shown = try spaceBar(in: keyboard)
+        #expect(shown.legend == "→ the" && shown.value == "Changes the word to the")
+        try tap("key.space", in: keyboard)
+        #expect(document.text == "Please the ")
+        #expect(try spaceBar(in: keyboard).value == nil)
+    }
+
+    /// Like the bar, the space bar asks only once typing pauses, never
+    /// between two key presses.
+    @Test func theSpaceBarWaitsForAPauseInTyping() async throws {
+        let (keyboard, _, document) = make(text: "Please te") { $0.autocorrectProse = true }
+        document.allowsAutocorrection = true
+        var asked: [String] = []
+        keyboard.engine.correctionProvider = { asked.append($0); return ["teh": "the"][$0] }
+        keyboard.correctionPreviewDelay = .milliseconds(50)
+        try tap("key.h", in: keyboard)
+        #expect(document.text == "Please teh")
+        #expect(asked.isEmpty && keyboard.spacePreview == nil)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(asked == ["teh"] && keyboard.spacePreview == "the")
+        #expect(try spaceBar(in: keyboard).legend == "→ the")
+        // Typing on before a pause never asks about the words in between.
+        try tap("key.space", in: keyboard)
+        for key in ["key.t", "key.e", "key.h", "key.space"] { try tap(key, in: keyboard) }
+        #expect(document.text == "Please the the ")
+        #expect(keyboard.spacePreview == nil)
+        let afterTyping = asked
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(asked == afterTyping)
+        #expect(asked == ["teh", "teh", "teh"])
+        #expect(keyboard.spacePreview == nil)
+    }
+
     @Test func theTypedWordCanBeKeptFromTheBarOrSavedByHoldingIt() throws {
         var (keyboard, document, bar) = try correcting()
         chips(in: keyboard)[0].sendActions(for: .touchUpInside)
@@ -158,10 +252,12 @@ struct KeyboardEverydayTests {
         // typed, and the word is no longer due to change.
         (keyboard, document, bar) = try correcting()
         #expect(chips(in: keyboard)[0].accessibilityCustomActions?.map(\.name) == ["Add teh to your words"])
+        #expect(keyboard.spacePreview == "the")
         bar.onHold?(0)
         #expect(document.text == "Please teh")
         #expect(keyboard.engine.vocabulary.contains("teh"))
         #expect(!titles(in: keyboard).contains("the"))
+        #expect(keyboard.spacePreview == nil)
         try tap("key.space", in: keyboard)
         #expect(document.text == "Please teh ")
     }

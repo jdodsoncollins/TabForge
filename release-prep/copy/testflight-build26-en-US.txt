@@ -1,6 +1,6 @@
 Build 26 fixes a freeze in build 25. With Everyday as the keyboard style, opening the keyboard in the TabForge app's Playground on a closed Duo froze the app until iOS closed it. The keyboard in other apps was not affected.
 
-Also in the Playground: on an iPhone the Everyday keyboard opened too short, with squeezed rows, when Everyday was already the style. It now opens at full size.
+Also in the Playground: the keyboard is now as tall as it asks to be. Before, it was held at one height, so the keys were a little short on iPhone and iPad, and the snippet editor and the Comfortable key size squeezed the rows instead of making the keyboard taller.
 
 Please open the Playground, tap the editor and type a line in the style you normally use.
 

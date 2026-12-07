@@ -411,6 +411,36 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertTrue(sharing.label.hasPrefix("Change settings, words and snippets here"))
     }
 
+    /// The Playground's keyboard is as tall as it asks to be, also with the
+    /// snippet editor open. Before 2.0.0 (26) UIKit's input host kept it at
+    /// its first height, squeezing rows into a keyboard that wanted more.
+    func testPlaygroundKeyboardGetsTheHeightItRequests() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--show-keyboard", "--layout-diagnostics"]
+        app.launch()
+        let surface = app.otherElements["keyboard.surface"].firstMatch
+        XCTAssertTrue(app.buttons["keyboard.quickSettings"].waitForExistence(timeout: 10))
+        func checkHeight(_ state: String, file: StaticString = #filePath, line: UInt = #line) {
+            let value = surface.value as? String ?? ""
+            let requested = value.split(separator: " ").first { $0.hasPrefix("requested=") }
+                .flatMap { Double($0.dropFirst("requested=".count)) }
+            guard let requested else { return XCTFail("No requested height in \(value)", file: file, line: line) }
+            XCTAssertEqual(Double(surface.frame.height), requested, accuracy: 0.5, state, file: file, line: line)
+        }
+        checkHeight("First open")
+        app.buttons["keyboard.quickSettings"].tap()
+        app.buttons["Snippets"].tap()
+        app.buttons["Manage snippets"].tap()
+        app.buttons["Add snippet"].tap()
+        XCTAssertTrue(app.segmentedControls["snippet.field"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        checkHeight("Snippet editor open")
+        app.buttons["snippet.cancel"].tap()
+        XCTAssertFalse(app.segmentedControls["snippet.field"].waitForExistence(timeout: 2))
+        Thread.sleep(forTimeInterval: 1)
+        checkHeight("Snippet editor closed")
+    }
+
     func testLocalSnippetEditorSavesSeparatelyFromInsertion() {
         continueAfterFailure = false
         let app = XCUIApplication()

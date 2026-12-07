@@ -11,7 +11,11 @@ permissions:
 
 jobs:
   capture:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-latest, macos-27]
+    runs-on: ${{ matrix.image }}
     timeout-minutes: 120
     steps:
       - name: Check out source
@@ -22,6 +26,8 @@ jobs:
         run: |
           ls -d /Applications/Xcode*.app
           XC=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ] && /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -version | grep -q "^Xcode 27"; then XC=/Applications/Xcode.app; fi
+          /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -version || true
           if [ -z "$XC" ]; then echo "::error::No Xcode 27 on this runner"; exit 1; fi
           sudo xcode-select -s "$XC"
           xcodebuild -version
@@ -63,6 +69,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screenshot-7-captures
+          name: screenshot-7-captures-${{ matrix.image }}
           path: out/
           if-no-files-found: warn

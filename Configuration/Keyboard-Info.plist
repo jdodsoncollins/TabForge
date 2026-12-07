@@ -39,7 +39,7 @@
 		<string>$(PRODUCT_MODULE_NAME).KeyboardViewController</string>
 	</dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Record speech when you turn on dictation inside the keyboard and press Dictate.</string>
+	<string>Record speech in the keyboard when you press Dictate.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turn your speech into text on this device when you dictate inside the keyboard.</string>
 	<key>TabForgeAppGroup</key>

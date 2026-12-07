@@ -2489,7 +2489,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 : "Changes here last until the app closes"
         }
         let access = hasFullAccess
-            ? " Full Access is on; each feature that uses it has its own switch, off until you turn it on."
+            ? " Full Access is on; each feature that uses it has its own switch. Dictation inside the keyboard is on until you turn it off; the others are off until you turn them on."
             : " Full Access is off, and nothing here needs it."
         return (preferences.readsFromApp
             ? "Saved in this keyboard, with changes from the TabForge app."

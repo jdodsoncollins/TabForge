@@ -109,9 +109,9 @@ targets:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
         TabForgeAppGroup: $(TABFORGE_APP_GROUP)
-        # Only the optional Labs feature that dictates inside the keyboard
-        # uses these, with Full Access and the person's own switch.
-        NSMicrophoneUsageDescription: Record speech when you turn on dictation inside the keyboard and press Dictate.
+        # Only dictation inside the keyboard uses these. It is on with Full
+        # Access unless the person turns its switch off.
+        NSMicrophoneUsageDescription: Record speech in the keyboard when you press Dictate.
         NSSpeechRecognitionUsageDescription: Turn your speech into text on this device when you dictate inside the keyboard.
     # Read-only without Full Access. With Full Access and the person's own
     # switch, the keyboard may also save the words added in it for the app.

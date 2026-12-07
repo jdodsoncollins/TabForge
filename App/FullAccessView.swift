@@ -29,7 +29,7 @@ struct FullAccessView: View {
             Section {
                 Text("1. Open the Settings app and go to General, Keyboard, Keyboards, TabForge.")
                 Text("2. Turn on Allow Full Access.")
-                Text("3. Tap Dictate in any app to record right in the keyboard. To use the other features, tap the gear and turn them on.")
+                Text("3. Tap Dictate in any app to record right in the keyboard. The first time, TabForge asks for microphone and speech recognition permission in this app. To use the other features, tap the gear and turn them on.")
                 Button("Open Settings", systemImage: "gear") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }

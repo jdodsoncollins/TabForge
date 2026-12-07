@@ -60,7 +60,7 @@ struct SettingsView: View {
                     DescribedSettingsRow(title: feature.title, detail: feature.detail, symbol: feature.symbol)
                 }
             } header: { Text("Full Access") } footer: {
-                Text("Full Access is optional, and everything else in TabForge works without it. Allowing it turns nothing on: each of these has its own switch in the keyboard’s gear menu and stays off until you turn it on. The keyboard makes no network requests either way.")
+                Text("Full Access is optional, and everything else in TabForge works without it. Each of these has its own switch in the keyboard’s gear menu. Dictation inside the keyboard is on once you allow Full Access; the others stay off until you turn them on. The keyboard makes no network requests either way.")
             }
             Section("Help") {
                 NavigationLink { SmartInputInfoView() } label: { Label("Voice, swipe & Apple Intelligence", systemImage: "waveform") }

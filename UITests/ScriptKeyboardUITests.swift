@@ -327,36 +327,68 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, initial + "{{}")
     }
 
-    /// Build 25 froze here on a closed Duo: in the Everyday style the keyboard
-    /// and UIKit traded two heights without end, and the app never came back.
-    /// Run this on the closed Duo as well as on a phone.
-    func testEverydayStyleKeepsOneHeightAndTypesInThePlayground() {
+    /// Build 25 froze here on a closed Duo: with Everyday chosen in Settings
+    /// before the keyboard first opened, the keyboard and UIKit traded two
+    /// heights without end, and the app never came back. The keyboard must
+    /// open at the height the gear menu gives the same style, keep it, and
+    /// type. Run this on the closed Duo as well as on a phone.
+    func testEverydayChosenInSettingsOpensAtOneHeightInThePlayground() {
         let app = XCUIApplication()
-        app.launchArguments = ["--uitesting", "--show-keyboard"]
+        app.launchArguments = ["--uitesting"]
         app.launch()
+        app.buttons["Settings"].firstMatch.tap()
+        let typing = app.descendants(matching: .any)["settings.typing"].firstMatch
+        XCTAssertTrue(typing.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !typing.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        typing.tap()
+        let style = app.segmentedControls["typing.style"]
+        XCTAssertTrue(style.waitForExistence(timeout: 5))
+        style.buttons["Everyday"].tap()
+        XCTAssertTrue(style.buttons["Everyday"].isSelected)
+        app.buttons["Playground"].firstMatch.tap()
+
         let editor = app.textViews["playground.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.tap()
         let key: (String) -> XCUIElement = { app.descendants(matching: .any)["key.\($0)"].firstMatch }
-        XCTAssertTrue(key("q").waitForExistence(timeout: 10))
-        app.buttons["keyboard.quickSettings"].tap()
-        tapMenuOption("Keyboard style", app: app, labelBegins: true)
-        tapMenuOption("Everyday", app: app, labelBegins: true)
-        XCTAssertTrue(app.descendants(matching: .any)["keyboard.suggestions"].firstMatch.waitForExistence(timeout: 10),
-                      "Everyday always shows the suggestion bar")
         let surface = app.otherElements["keyboard.surface"].firstMatch
-        XCTAssertTrue(key("q").waitForExistence(timeout: 10))
-        let settled = surface.frame
+        XCTAssertTrue(key("q").waitForExistence(timeout: 10), "The keyboard opens")
+        XCTAssertTrue(app.descendants(matching: .any)["keyboard.suggestions"].firstMatch.exists,
+                      "Everyday always shows the suggestion bar")
+        let opened = surface.frame
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertEqual(surface.frame, settled, "The keyboard keeps one height")
-        XCTAssertLessThanOrEqual(settled.maxY, app.frame.maxY + 0.5)
+        XCTAssertEqual(surface.frame, opened, "The keyboard keeps one height")
+        XCTAssertLessThanOrEqual(opened.maxY, app.frame.maxY + 0.5)
         // Every letter row is on screen, inside the keyboard.
         for title in ["q", "a", "z"] {
             XCTAssertTrue(key(title).isHittable, title)
-            XCTAssertLessThanOrEqual(key(title).frame.maxY, settled.maxY + 0.5, title)
+            XCTAssertLessThanOrEqual(key(title).frame.maxY, opened.maxY + 0.5, title)
         }
-        let initial = editor.value as? String ?? ""
+        let space = key("space").frame
+        let before = (editor.value as? String ?? "").count
         key("q").tap()
-        key("z").tap()
-        XCTAssertEqual((editor.value as? String)?.lowercased(), (initial + "qz").lowercased())
+        XCTAssertEqual((editor.value as? String ?? "").count, before + 1, "A key types")
+
+        // The gear menu's way to the same style ends at the same height,
+        // with the bottom row in the same place. A keyboard without a toolbar
+        // offers the same menu in its suggestion bar.
+        let gear = {
+            let toolbar = app.buttons["keyboard.quickSettings"]
+            return toolbar.exists && toolbar.isHittable ? toolbar : app.buttons["keyboard.suggestions.settings"]
+        }
+        gear().tap()
+        tapMenuOption("Keyboard style", app: app, labelBegins: true)
+        // With its comma: the item's label goes on with its subtitle, and a
+        // bare "Code" would also match "Code suggestions".
+        tapMenuOption("Code,", app: app, labelBegins: true)
+        XCTAssertTrue(key("q").waitForExistence(timeout: 10))
+        gear().tap()
+        tapMenuOption("Keyboard style", app: app, labelBegins: true)
+        tapMenuOption("Everyday", app: app, labelBegins: true)
+        XCTAssertTrue(app.descendants(matching: .any)["keyboard.suggestions"].firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(surface.frame, opened, "Both ways to Everyday give one height")
+        XCTAssertEqual(key("space").frame, space, "Both ways to Everyday put the bottom row in one place")
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Everyday-playground-keyboard"
         attachment.lifetime = .keepAlways

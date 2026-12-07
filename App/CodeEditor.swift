@@ -216,16 +216,19 @@ final class EditorHostView: UIView, UITextViewDelegate, @preconcurrency NSTextSt
         keyboard.onNextKeyboard = { [weak self] in self?.setCustomKeyboard(false) }
         keyboard.onHeightChange = { [weak self] requested in
             guard let self else { return }
-            // The request includes the bottom safe-area inset, and UIKit
-            // decides that inset from the height this input view is given.
-            // Where the two never agree, the settler keeps the taller height
-            // so the keyboard stops asking. See `HeightRequestSettler`.
+            // The request includes the bottom safe-area inset, which UIKit
+            // takes from where this input view sits in its host. Change only
+            // the constraint and the fitting size, and let the host resize to
+            // them. Setting the frame as well made the input view taller than
+            // its host, ran it past the bottom of the screen and took the
+            // inset away; on a closed Duo in Everyday the keyboard then asked
+            // for two heights in turn without end. The settler stays as a
+            // backstop. See `HeightRequestSettler`.
             let context = KeyboardHeightContext(settings: self.keyboard.preferences.settings, window: self.window?.bounds.size)
             let height = CGFloat(self.heightSettler.resolve(Double(requested), in: context, at: ProcessInfo.processInfo.systemUptime))
             guard self.keyboardHeight?.constant != height else { return }
             self.keyboardHeight?.constant = height
             self.keyboardInputView.requestedHeight = height
-            self.keyboardInputView.frame.size.height = height
             self.keyboardInputView.invalidateIntrinsicContentSize()
             self.keyboardInputView.setNeedsLayout()
             // UIKit caches the input window's fitting size across rotation.

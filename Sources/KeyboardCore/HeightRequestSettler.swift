@@ -3,13 +3,14 @@ import Foundation
 /// Stops a keyboard and the system from trading the same heights forever.
 ///
 /// The keyboard asks its host for a height that includes the bottom safe-area
-/// inset, and UIKit decides that inset from the height the keyboard is given.
-/// On some screens the two never agree: at one height UIKit reports an inset,
-/// so the keyboard asks for more; at the taller height UIKit reports none, so
-/// the keyboard asks for less. Build 25 froze the Playground on a closed Duo
-/// this way, in the Everyday style, alternating about a thousand times a
-/// second.
+/// inset, and UIKit takes that inset from where the keyboard sits on screen.
+/// If a height change moves the keyboard so that the inset changes, the
+/// request changes with it, and the two can go round without end. Build 25
+/// froze the Playground on a closed Duo this way: its host set the input
+/// view's frame itself, which pushed a taller keyboard past the bottom of the
+/// screen and took the inset away, about a thousand times a second.
 ///
+/// That cause is fixed in the host. This is the backstop for the next one.
 /// A host passes every request through `resolve`. A height that is asked for
 /// a third time within `window` seconds, with other heights in between, means
 /// the requests are going round. The settler then answers with the tallest

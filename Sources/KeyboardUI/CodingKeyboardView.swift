@@ -387,8 +387,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             guard !self.isEditingSnippet else { return nil }
             guard !self.requiresSupplementaryLexicon || self.hasSupplementaryLexicon else {
                 // Loading is asynchronous; keep this word literal and retry
-                // preparation after dismissal or memory-pressure cleanup. The
-                // extension stops waiting if iOS never answers.
+                // preparation after dismissal or memory-pressure cleanup.
                 if !self.engine.isPreviewingCorrection { self.onPrepareAutocorrection?() }
                 return nil
             }
@@ -2365,15 +2364,6 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             .filter { !$0.isEmpty && $0.count <= 64 }.map { $0.lowercased() })
         hasSupplementaryLexicon = true
         proseCorrector?.protectedWords = supplementaryProtectedWords
-    }
-    /// iOS has not answered the request for that lexicon. Correct without its
-    /// names and text shortcuts rather than not at all; a late answer still
-    /// brings them in. Returns false when there was nothing to wait for.
-    @discardableResult
-    func correctWithoutSupplementaryLexicon() -> Bool {
-        guard !isEditingSnippet, preferences.settings.autocorrectProse, !hasSupplementaryLexicon else { return false }
-        hasSupplementaryLexicon = true
-        return true
     }
     private func accept(_ word: String) {
         guard !isEditingSnippet else { return }

@@ -7,8 +7,8 @@ final class KeyboardViewController: UIInputViewController {
     private var preferences: PreferencesStore!
     private var heightConstraint: NSLayoutConstraint?
     private var lexiconTask: Task<Void, Never>?
-    /// Ends the wait for `lexiconTask` when iOS never answers it.
-    private var lexiconPatience: Task<Void, Never>?
+    /// Notes in the diagnostics list when iOS leaves `lexiconTask` unanswered.
+    private var lexiconWatch: Task<Void, Never>?
     private static let lexiconAllowance: Duration = .seconds(2)
     private var notedFullAccess: Bool?
     /// Made only when the Labs in-keyboard dictation is first used.
@@ -275,37 +275,37 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func prepareAutocorrection() {
-        guard preferences.settings.autocorrectProse, keyboard.window != nil, !keyboard.isEditingSnippet else { return }
-        if lexiconTask == nil {
-            lexiconTask = Task { [weak self] in
-                guard let self else { return }
-                defer { if !Task.isCancelled { self.lexiconTask = nil } }
-                guard !Task.isCancelled, self.preferences.settings.autocorrectProse,
-                      self.keyboard.window != nil, !self.keyboard.isEditingSnippet else { return }
-                let lexicon = await self.requestSupplementaryLexicon()
-                guard !Task.isCancelled, self.preferences.settings.autocorrectProse,
-                      self.keyboard.window != nil, !self.keyboard.isEditingSnippet else { return }
-                self.keyboard.useSupplementaryLexicon(lexicon)
-            }
+        guard preferences.settings.autocorrectProse, lexiconTask == nil,
+              keyboard.window != nil, !keyboard.isEditingSnippet else { return }
+        lexiconTask = Task { [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.lexiconTask = nil } }
+            guard !Task.isCancelled, self.preferences.settings.autocorrectProse,
+                  self.keyboard.window != nil, !self.keyboard.isEditingSnippet else { return }
+            let lexicon = await self.requestSupplementaryLexicon()
+            guard !Task.isCancelled, self.preferences.settings.autocorrectProse,
+                  self.keyboard.window != nil, !self.keyboard.isEditingSnippet else { return }
+            self.keyboard.useSupplementaryLexicon(lexicon)
         }
         // iOS does not always answer. Seen in a Simulator just after it
         // started: the request stayed open for as long as the keyboard was
-        // showing, and nothing was corrected. Wait a little for the names and
-        // text shortcuts, then correct without them. A late answer is still
-        // used, and showing the keyboard again asks afresh.
-        guard lexiconPatience == nil else { return }
-        lexiconPatience = Task { [weak self] in
+        // showing. Correction still waits, because without the list a name
+        // could be changed; showing the keyboard again asks afresh. The
+        // diagnostics list records the silence, once for each request, so a
+        // device report can show whether a phone does the same.
+        lexiconWatch?.cancel()
+        lexiconWatch = Task { [weak self] in
             try? await Task.sleep(for: Self.lexiconAllowance)
             guard let self, !Task.isCancelled else { return }
-            self.lexiconPatience = nil
+            self.lexiconWatch = nil
             guard self.lexiconTask != nil, self.preferences.settings.autocorrectProse,
                   self.keyboard.window != nil, !self.keyboard.isEditingSnippet else { return }
-            if self.keyboard.correctWithoutSupplementaryLexicon() { self.keyboard.note(.lexiconUnanswered) }
+            self.keyboard.note(.lexiconUnanswered)
         }
     }
 
     private func cancelLexiconRequest() {
         lexiconTask?.cancel(); lexiconTask = nil
-        lexiconPatience?.cancel(); lexiconPatience = nil
+        lexiconWatch?.cancel(); lexiconWatch = nil
     }
 }

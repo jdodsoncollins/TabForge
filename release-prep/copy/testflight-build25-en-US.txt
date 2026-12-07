@@ -1,0 +1,17 @@
+Everything in build 24, plus typing changes. Please try them in the apps you use every day.
+
+Autocorrect (it stays off until you turn on "Autocorrect prose" under Editing preferences in the gear menu):
+Contractions typed without the apostrophe get it, so dont becomes don't and youre becomes you're. In the Everyday style a lone i becomes I.
+The bar above the keys now shows what Space will do: your word in quotation marks, then the correction. Tap your word to keep it, hold it to add it to your words, or tap the correction to take it.
+In Everyday, a full stop, comma, question mark, exclamation mark, colon or semicolon corrects the word as Space does. Delete straight after brings back what you typed.
+The first word of a message is now corrected. Before, it never was.
+
+Keys:
+Everyday rows are taller on short screens, and on a closed Duo they match the system keyboard's spacing.
+A key still held when the next one goes down is typed at once, so fast two-thumb typing keeps its letters in the order pressed.
+An apostrophe typed from the 123 page goes back to the letters, and the capital for a new sentence is there when you come back from 123.
+Everyday hides the number hints on the top row (the gear menu can show them again) and no longer deletes when you pull down on D, W, K or U.
+
+Fixed: at the start of an empty message, tapping a calculator result erased the sum and put nothing in its place. The same fix covers emoji shortcodes and the other replacements the bar offers there.
+
+Not yet proven on real devices: fast two-thumb typing, and how quickly the bar shows a correction on a phone. If autocorrect ever does nothing until you close and reopen the keyboard, choose Diagnostics in the gear menu, send the report to the TabForge app, and tell me whether Recent steps lists lexiconUnanswered.

@@ -25,29 +25,29 @@
       "valid": true
     },
     "description": {
-      "characters": 3995,
-      "utf8Bytes": 3996,
+      "characters": 3913,
+      "utf8Bytes": 3914,
       "limit": 4000,
       "limitUnit": "characters",
       "valid": true
     },
     "promotionalText": {
-      "characters": 165,
-      "utf8Bytes": 165,
+      "characters": 153,
+      "utf8Bytes": 153,
       "limit": 170,
       "limitUnit": "characters",
       "valid": true
     },
     "reviewNotes": {
-      "characters": 3851,
-      "utf8Bytes": 3852,
+      "characters": 3790,
+      "utf8Bytes": 3791,
       "limit": 4000,
       "limitUnit": "characters",
       "valid": true
     },
     "whatsNew": {
-      "characters": 1258,
-      "utf8Bytes": 1258,
+      "characters": 1354,
+      "utf8Bytes": 1354,
       "limit": 4000,
       "limitUnit": "characters",
       "valid": true

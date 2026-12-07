@@ -32,7 +32,7 @@ Not yet proven on a physical device, and therefore not claimed:
 - That key clicks sound with Full Access off.
 - That the keyboard can open the companion app (the Dictate key and "Send this report to the TabForge app"). This relies on behavior Apple does not document; see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for its origin. If it fails, the key says so and nothing else changes.
 - The memory limit iOS gives the extension, which the memory gates assume. Device checks in the app reports the real figure.
-- Dictation inside the keyboard (Labs, Full Access). It has not run on any device.
+- Dictation inside the keyboard (on with Full Access). It has not run on any device.
 
 The December 3, 2026 website privacy policy describes 2.0.0, with version notes for 1.2.0 and earlier, matching [PRIVACY.md](../PRIVACY.md).
 

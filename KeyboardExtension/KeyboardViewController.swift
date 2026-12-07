@@ -11,7 +11,7 @@ final class KeyboardViewController: UIInputViewController {
     private var lexiconWatch: Task<Void, Never>?
     private static let lexiconAllowance: Duration = .seconds(2)
     private var notedFullAccess: Bool?
-    /// Made only when the Labs in-keyboard dictation is first used.
+    /// Made only when in-keyboard dictation is first used.
     private var dictation: KeyboardDictation?
     /// The dictation request this keyboard is waiting on: a random number, the
     /// time, and which document asked. Never any text.
@@ -95,8 +95,8 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         preferences.refresh()
-        // Full Access is optional. Granting it turns nothing on: each feature
-        // that uses it stays off until chosen in the gear menu.
+        // Full Access is optional. Granting it turns on only dictation inside
+        // the keyboard; every other feature stays off until chosen in the gear menu.
         keyboard.hasFullAccess = hasFullAccess
         keyboard.note(.appeared)
         if notedFullAccess != hasFullAccess {

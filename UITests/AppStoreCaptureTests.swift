@@ -277,7 +277,7 @@ final class AppStoreCaptureTests: XCTestCase {
         // A large screen shows the whole page, so leave it at the top. On a
         // smaller one, one slow, held stroke puts the first feature just
         // below the section title, so momentum cannot carry it off screen.
-        let footer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Allowing Full Access turns none")).firstMatch
+        let footer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Each has its own switch")).firstMatch
         let wholePage = features.allSatisfy(shown) && shown(footer)
         for _ in 0..<(wholePage ? 0 : 3) {
             let region = visibleRegion(app)

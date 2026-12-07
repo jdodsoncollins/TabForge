@@ -327,6 +327,42 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, initial + "{{}")
     }
 
+    /// Build 25 froze here on a closed Duo: in the Everyday style the keyboard
+    /// and UIKit traded two heights without end, and the app never came back.
+    /// Run this on the closed Duo as well as on a phone.
+    func testEverydayStyleKeepsOneHeightAndTypesInThePlayground() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--show-keyboard"]
+        app.launch()
+        let editor = app.textViews["playground.editor"]
+        let key: (String) -> XCUIElement = { app.descendants(matching: .any)["key.\($0)"].firstMatch }
+        XCTAssertTrue(key("q").waitForExistence(timeout: 10))
+        app.buttons["keyboard.quickSettings"].tap()
+        tapMenuOption("Keyboard style", app: app, labelBegins: true)
+        tapMenuOption("Everyday", app: app, labelBegins: true)
+        XCTAssertTrue(app.descendants(matching: .any)["keyboard.suggestions"].firstMatch.waitForExistence(timeout: 10),
+                      "Everyday always shows the suggestion bar")
+        let surface = app.otherElements["keyboard.surface"].firstMatch
+        XCTAssertTrue(key("q").waitForExistence(timeout: 10))
+        let settled = surface.frame
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(surface.frame, settled, "The keyboard keeps one height")
+        XCTAssertLessThanOrEqual(settled.maxY, app.frame.maxY + 0.5)
+        // Every letter row is on screen, inside the keyboard.
+        for title in ["q", "a", "z"] {
+            XCTAssertTrue(key(title).isHittable, title)
+            XCTAssertLessThanOrEqual(key(title).frame.maxY, settled.maxY + 0.5, title)
+        }
+        let initial = editor.value as? String ?? ""
+        key("q").tap()
+        key("z").tap()
+        XCTAssertEqual((editor.value as? String)?.lowercased(), (initial + "qz").lowercased())
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Everyday-playground-keyboard"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testSettingsAndDeepLink() {
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting"]
@@ -457,8 +493,13 @@ final class ScriptKeyboardUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, initial)
     }
 
-    private func tapMenuOption(_ title: String, app: XCUIApplication) {
-        let option = app.buttons[title].firstMatch
+    /// `labelBegins` finds an item whose label carries more than its title:
+    /// a submenu's current value ("Keyboard style · Code") or, from iOS 27.2,
+    /// an action's subtitle.
+    private func tapMenuOption(_ title: String, app: XCUIApplication, labelBegins: Bool = false) {
+        let option = labelBegins
+            ? app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            : app.buttons[title].firstMatch
         let menu = app.collectionViews.firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         // UIKit anchors this long keyboard menu at its bottom. Its initial

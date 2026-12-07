@@ -254,6 +254,43 @@ final class EditorAccessibilityTests: XCTestCase {
         }
     }
 
+    /// Build 25 froze the Playground on a closed Duo in the Everyday style:
+    /// UIKit gave the keyboard a bottom inset at one height and none at the
+    /// taller one, so the keyboard asked for each in turn without end.
+    func testKeyboardHeightRequestsThatGoRoundSettleOnTheTallerHeight() async throws {
+        try await withEditor { host in
+            let request = try XCTUnwrap(host.keyboard.onHeightChange)
+            let inputView = try XCTUnwrap(host.textView.inputView)
+            for height: CGFloat in [306, 272, 306, 272] {
+                request(height)
+                XCTAssertEqual(inputView.intrinsicContentSize.height, height)
+            }
+            // The third request for the same height within a moment is a loop.
+            for height: CGFloat in [306, 272, 306, 272, 306] {
+                request(height)
+                XCTAssertEqual(inputView.intrinsicContentSize.height, 306)
+            }
+            // A panel opening still gets its height, and closing it is honoured.
+            request(506)
+            XCTAssertEqual(inputView.intrinsicContentSize.height, 506)
+            request(272)
+            XCTAssertEqual(inputView.intrinsicContentSize.height, 272)
+        }
+    }
+
+    func testAChangedSettingGivesKeyboardHeightRequestsAFreshStart() async throws {
+        try await withEditor { host in
+            let request = try XCTUnwrap(host.keyboard.onHeightChange)
+            let inputView = try XCTUnwrap(host.textView.inputView)
+            for height: CGFloat in [306, 272, 306, 272, 306, 272] { request(height) }
+            XCTAssertEqual(inputView.intrinsicContentSize.height, 306)
+            // Another style has its own heights; the shorter one may be right there.
+            host.keyboard.preferences.settings.style = .everyday
+            request(272)
+            XCTAssertEqual(inputView.intrinsicContentSize.height, 272)
+        }
+    }
+
     private func expectedFont(for host: EditorHostView) -> UIFont {
         UIFontMetrics(forTextStyle: .body).scaledFont(
             for: .monospacedSystemFont(ofSize: 15, weight: host.traitCollection.legibilityWeight == .bold ? .semibold : .regular),

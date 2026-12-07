@@ -7,6 +7,9 @@ final class KeyboardViewController: UIInputViewController {
     private var preferences: PreferencesStore!
     private var heightConstraint: NSLayoutConstraint?
     private var lexiconTask: Task<Void, Never>?
+    /// Notes in the diagnostics list when iOS leaves `lexiconTask` unanswered.
+    private var lexiconWatch: Task<Void, Never>?
+    private static let lexiconAllowance: Duration = .seconds(2)
     private var notedFullAccess: Bool?
     /// Made only when the Labs in-keyboard dictation is first used.
     private var dictation: KeyboardDictation?
@@ -83,8 +86,7 @@ final class KeyboardViewController: UIInputViewController {
             if editing {
                 // A snippet draft is not the host's text: never dictate into it.
                 self.stopKeyboardDictation()
-                self.lexiconTask?.cancel()
-                self.lexiconTask = nil
+                self.cancelLexiconRequest()
             } else {
                 self.prepareAutocorrection()
             }
@@ -152,7 +154,7 @@ final class KeyboardViewController: UIInputViewController {
         stopKeyboardDictation()
         keyboard?.note(.disappeared)
         keyboard?.releaseTransientResources()
-        lexiconTask?.cancel(); lexiconTask = nil
+        cancelLexiconRequest()
     }
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
@@ -161,7 +163,7 @@ final class KeyboardViewController: UIInputViewController {
         stopKeyboardDictation()
         dictation = nil
         keyboard?.handleMemoryWarning()
-        lexiconTask?.cancel(); lexiconTask = nil
+        cancelLexiconRequest()
     }
     private func open(_ link: TabForgeLink) {
         if ContainingAppOpener.open(link.url, from: self) {
@@ -285,5 +287,25 @@ final class KeyboardViewController: UIInputViewController {
                   self.keyboard.window != nil, !self.keyboard.isEditingSnippet else { return }
             self.keyboard.useSupplementaryLexicon(lexicon)
         }
+        // iOS does not always answer. Seen in a Simulator just after it
+        // started: the request stayed open for as long as the keyboard was
+        // showing. Correction still waits, because without the list a name
+        // could be changed; showing the keyboard again asks afresh. The
+        // diagnostics list records the silence, once for each request, so a
+        // device report can show whether a phone does the same.
+        lexiconWatch?.cancel()
+        lexiconWatch = Task { [weak self] in
+            try? await Task.sleep(for: Self.lexiconAllowance)
+            guard let self, !Task.isCancelled else { return }
+            self.lexiconWatch = nil
+            guard self.lexiconTask != nil, self.preferences.settings.autocorrectProse,
+                  self.keyboard.window != nil, !self.keyboard.isEditingSnippet else { return }
+            self.keyboard.note(.lexiconUnanswered)
+        }
+    }
+
+    private func cancelLexiconRequest() {
+        lexiconTask?.cancel(); lexiconTask = nil
+        lexiconWatch?.cancel(); lexiconWatch = nil
     }
 }

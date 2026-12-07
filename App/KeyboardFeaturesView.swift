@@ -37,7 +37,7 @@ struct TypingOptionsView: View {
                 Toggle("“.” shortcut", isOn: $preferences.settings.periodShortcut)
                 Toggle("Number row in full layouts", isOn: $preferences.settings.showNumberRow)
             } header: { Text("Everyday typing") } footer: {
-                Text("Autocorrect is off until you turn it on. It runs only in fields that ask for it, weighs where you tapped and which word came before, repairs a missed space such as “ofthe”, and never changes a word on your list. Press Delete right after a correction, or tap the ↩ suggestion, to take it back. A correction you take back twice is not made again.")
+                Text("Autocorrect is off until you turn it on. It runs only in fields that ask for it, weighs where you tapped and which word came before, repairs a missed space such as “ofthe”, and never changes a word on your list. Before Space changes a word, the suggestion bar shows the change with your word in quotation marks beside it: tap your word to keep it, or hold it to add it to your list. Press Delete right after a correction, or tap the ↩ suggestion, to take it back. A correction you decline twice is not made again.")
             }
             Section {
                 Toggle("Drag or hold the space bar to move the cursor", isOn: $preferences.settings.cursorScrubbing)
@@ -63,7 +63,7 @@ struct GesturesView: View {
             Section {
                 Toggle("Pull down on a letter", isOn: $preferences.settings.keyGestures)
             } footer: {
-                Text("Touch a letter, pull down until its shortcut appears, and let go. Letting go sooner types the letter as usual. In the Terminal profile every letter sends Control with that letter unless you change it here. Shortcuts pause while swipe typing is on, because both use the same movement.")
+                Text("Touch a letter, pull down until its shortcut appears, and let go. Letting go sooner types the letter as usual. In the Terminal profile every letter sends Control with that letter unless you change it here. Shortcuts pause while swipe typing is on, because both use the same movement. In the Everyday style the default shortcuts that delete (D, W, K and U) are off, so a thumb sliding down a key cannot erase what you wrote. Choose one for a letter here and it works in both styles.")
             }
             Section("Letters") {
                 ForEach(Self.letters, id: \.self) { letter in row(letter) }

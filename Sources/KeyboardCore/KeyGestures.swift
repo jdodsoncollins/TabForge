@@ -71,15 +71,25 @@ public enum KeyGestureMap {
         "u": .deleteToLineStart, "c": .cycleCase, "i": .indent, "o": .outdent, "t": .tab, "v": .paste, "m": .dictate
     ]
 
+    /// Defaults the Everyday style leaves out. A thumb that slides down a key
+    /// while writing a message must never erase a word or a line. A letter the
+    /// person assigned one of these to still runs it.
+    public static let everydayExclusions: Set<EditingCommand> = [.deleteLine, .deleteWord, .deleteToLineEnd, .deleteToLineStart]
+
     /// Terminal: Control plus the letter, as on a hardware keyboard. Code
-    /// editor: the familiar readline letters, run as local edits. Remote
-    /// desktop: nothing, since neither form reaches the remote machine reliably.
-    public static func defaultAction(for letter: String, compatibility: CompatibilityMode) -> GestureAction {
+    /// editor: the familiar readline letters, run as local edits, without the
+    /// deleting ones in the Everyday style. Remote desktop: nothing, since
+    /// neither form reaches the remote machine reliably.
+    public static func defaultAction(for letter: String, compatibility: CompatibilityMode,
+                                     style: KeyboardStyle = .code) -> GestureAction {
         let letter = letter.lowercased()
         guard letters.contains(letter) else { return .off }
         switch compatibility {
         case .terminal: return .control
-        case .editor: return editorDefaults[letter].map(GestureAction.command) ?? .off
+        case .editor:
+            guard let command = editorDefaults[letter],
+                  style == .code || !everydayExclusions.contains(command) else { return .off }
+            return .command(command)
         case .remoteDesktop: return .off
         }
     }
@@ -88,7 +98,7 @@ public enum KeyGestureMap {
         guard settings.keyGestures else { return .off }
         let letter = letter.lowercased()
         if let override = settings.gestureOverrides[letter].flatMap(GestureAction.init(rawValue:)) { return override }
-        return defaultAction(for: letter, compatibility: settings.compatibility)
+        return defaultAction(for: letter, compatibility: settings.compatibility, style: settings.style)
     }
 
     /// A short label for the callout shown while pulling.

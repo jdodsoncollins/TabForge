@@ -21,6 +21,8 @@ private enum BarEntry: Equatable {
     case emoji(query: String, alias: String, emoji: String)
     case calculation(value: String, result: Calculator.Result)
     case addWord(String), revert(original: String)
+    /// What Space is about to do to the word being typed, and the way to decline it.
+    case keepTyped(String), correction(String)
     case snippetNext(SnippetHint), snippetDone
     case insertDictation, discardDictation
 }
@@ -291,7 +293,15 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     }
     private var activeKeyPresses: Set<ObjectIdentifier> = []
     private var keyPresses: [ObjectIdentifier: KeyPress] = [:]
+    /// Held keys already typed because the next key went down. Their own
+    /// release ends the press and types nothing more.
+    private var committedPresses: Set<ObjectIdentifier> = []
     private var ignoredModifierReleases: KeyboardModifiers = []
+    /// How long typing must pause before the bar works out what Space will
+    /// change. Finding a correction can take a pass over the whole word list,
+    /// which must never sit between two key presses. Zero asks at once.
+    var correctionPreviewDelay: Duration = .milliseconds(150)
+    private var previewTask: Task<Void, Never>?
     private var needsKeyRebuild = false
     private var shiftHeld = false
     private var shiftUsed = false
@@ -378,7 +388,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             guard !self.requiresSupplementaryLexicon || self.hasSupplementaryLexicon else {
                 // Loading is asynchronous; keep this word literal and retry
                 // preparation after dismissal or memory-pressure cleanup.
-                self.onPrepareAutocorrection?()
+                if !self.engine.isPreviewingCorrection { self.onPrepareAutocorrection?() }
                 return nil
             }
             let identifier = self.engine.document.autocorrectionContextIdentifier
@@ -405,7 +415,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         addSubview(toolbar)
         suggestionBar.isHidden = true
         suggestionBar.onSelect = { [weak self] index in self?.selectBarEntry(index) }
-        suggestionBar.onHold = { [weak self] index in self?.selectBarEntry(index) }
+        suggestionBar.onHold = { [weak self] index in self?.holdBarEntry(index) }
         suggestionBar.dictateButton.addAction(UIAction { [weak self] _ in self?.startDictation() }, for: .touchUpInside)
         addSubview(suggestionBar)
         dictationStrip.isHidden = true
@@ -649,9 +659,19 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         return layout != .compact && !isShortHost
     }
     private var isShortHost: Bool { (hostHeight ?? .infinity) < 760 }
+    /// A phone-width keyboard at least as wide as the largest iPhones', where
+    /// the system keyboard spaces its rows 56 pt apart. A closed Duo is one.
+    private var isWideHost = false
     /// Short screens (an iPhone SE or a closed Duo) trade 6 pt per row for
-    /// editor space; the chosen key size still orders the three options.
-    private var rowKeyHeight: CGFloat { preferences.settings.keySize.height - (isShortHost ? 6 : 0) }
+    /// editor space in the Code style; the chosen key size still orders the
+    /// three options. Everyday has one row fewer and no toolbar, so it keeps
+    /// full-size rows there, and on a wide short screen the Balanced size
+    /// matches the system keyboard's 56 pt from one row to the next.
+    private var rowKeyHeight: CGFloat {
+        let size = CGFloat(preferences.settings.keySize.height)
+        guard isShortHost else { return size }
+        return activeStyle == .everyday ? size + (isWideHost ? 2 : 0) : size - 6
+    }
     /// The System appearance follows the trait collection iOS gives the
     /// keyboard, which changes live with the system keyboard's glass. Pinning a
     /// style from the host's `keyboardAppearance` went stale when the device
@@ -769,7 +789,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     func note(_ step: ProbeStep) { probe.note(step, footprint: MemoryProbe.footprint()) }
 
     private func makeKey(_ title: String, symbol: String? = nil, hint: String? = nil, _ action: KeyAction, weight: CGFloat = 1, utility: Bool = false) -> KeyButton {
-        let key = KeyButton(title: title, symbol: symbol, hint: preferences.settings.showKeyHints ? hint : nil, action: action, weight: weight,
+        let key = KeyButton(title: title, symbol: symbol, hint: preferences.settings.showsKeyHints(in: builtStyle) ? hint : nil, action: action, weight: weight,
                             utility: utility, palette: palette, cornerRadius: keyCornerRadius)
         if case .text(let value) = action, "{}[]<>()".contains(value) { key.legend.textColor = palette.accent }
         let names = ["{": "Open brace", "}": "Close brace", "[": "Open square bracket", "]": "Close square bracket", "<": "Less than", ">": "Greater than", "(": "Open parenthesis", ")": "Close parenthesis"]
@@ -830,6 +850,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         key.addAction(UIAction { [weak self, weak key] _ in
             guard let self, let key else { return }
             if self.consumeCancelledSnippetRelease(key) { self.finishPress(key); return }
+            // Typed already, when the next key went down. That key may be
+            // showing its preview now, so leave the preview alone.
+            if self.committedPresses.contains(ObjectIdentifier(key)) { self.finishPress(key); return }
             self.hidePreview()
             if self.finishAlternates(for: key) { return }
             if self.finishPull(for: key) || self.endTrackpad(for: key) { return }
@@ -851,8 +874,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             guard let self, let key else { return }
             self.suggestionBar.noteKeyTouch()
             self.dictationStrip.noteKeyTouch()
-            self.beginPress(key)
+            // The click comes first, so typing a held key never delays it.
             self.playKeyFeedback()
+            self.commitHeldKeys(before: key)
+            self.beginPress(key)
             self.showPreview(for: key)
             if key.action == .delete, self.keyPresses[ObjectIdentifier(key)]?.modifiers.isEmpty == true { self.startDeleting() }
             self.scheduleAlternates(for: key)
@@ -861,10 +886,12 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         }, for: .touchDown)
         key.addAction(UIAction { [weak self, weak key] _ in
             guard let self, let key else { return }
+            if self.committedPresses.contains(ObjectIdentifier(key)) { self.finishPress(key); return }
             self.cancelPress(key)
         }, for: .touchCancel)
         key.addAction(UIAction { [weak self, weak key] _ in
             guard let self, let key else { return }
+            if self.committedPresses.contains(ObjectIdentifier(key)) { self.finishPress(key); return }
             // Sliding onto the alternates callout leaves the key's own area.
             if !self.consumeCancelledSnippetRelease(key), self.finishAlternates(for: key) { return }
             // A pull ends below the key, and the trackpad wanders anywhere.
@@ -886,6 +913,38 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func textKeys(_ values: [String]) -> [KeyButton] { values.map { makeKey($0, .text($0)) } }
+
+    /// Keys that take part in rollover: the ones that type a character.
+    private static func typesCharacter(_ action: KeyAction) -> Bool {
+        if case .text = action { return true }
+        return action == .space
+    }
+
+    /// Rollover. A character key still held when the next key goes down is
+    /// typed at that moment, as on the system keyboard, so two thumbs that
+    /// overlap cannot swap two letters, and a first finger that slides off its
+    /// key afterwards cannot drop one. A key held for its alternates, a pull
+    /// that has armed its shortcut, the space-bar trackpad and a key pressed
+    /// with a modifier keep their own endings.
+    private func commitHeldKeys(before next: KeyButton) {
+        guard Self.typesCharacter(next.action) || next.action == .delete || next.action == .enter,
+              !activeKeyPresses.isEmpty else { return }
+        for key in rows.flatMap({ $0 }) where key !== next {
+            let id = ObjectIdentifier(key)
+            guard activeKeyPresses.contains(id), !committedPresses.contains(id), Self.typesCharacter(key.action),
+                  !cancelledSnippetReleases.contains(key),
+                  let press = keyPresses[id], press.modifiers.isEmpty,
+                  alternatesPopup?.key !== key, !(pull?.key == id && pull?.armed == true),
+                  !(key.action == .space && (trackpadActive || isScrubbing)) else { continue }
+            committedPresses.insert(id)
+            hidePreview()
+            if alternatesKey == id { alternatesTask?.cancel(); alternatesTask = nil; alternatesKey = nil; alternatesTouch = nil }
+            if pull?.key == id { pull = nil; hidePullLabel() }
+            if key.action == .space { cancelTrackpad() }
+            perform(key.action, capturedModifiers: press.modifiers, capturedUppercase: press.uppercase, touch: tapPoint(key))
+        }
+    }
+
     private func cancelPress(_ key: KeyButton) {
         if key.action == .shift { shiftHeld = false; shiftUsed = false; updateLetterLegends() }
         if case .modifier(let modifier) = key.action { endModifier(modifier, cancelled: true) }
@@ -1091,6 +1150,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         if alternatesPopup?.key === key || alternatesPopup?.key == nil { hideAlternates() }
         activeKeyPresses.remove(ObjectIdentifier(key))
         keyPresses.removeValue(forKey: ObjectIdentifier(key))
+        committedPresses.remove(ObjectIdentifier(key))
         // Releasing a letter must not cancel a different finger's held Delete.
         if key.action == .delete { stopDeleting() }
         if activeKeyPresses.isEmpty, needsKeyRebuild { needsKeyRebuild = false; rebuild() }
@@ -1123,6 +1183,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         rows = []
         pull = nil; hidePullLabel(); cancelTrackpad()
         let everyday = activeStyle == .everyday
+        // The gear offers the number-hint choice of the style in use.
+        let styleChanged = builtStyle != activeStyle
         builtStyle = activeStyle
         if isCompactHeight && functionLayer {
             rows.append([makeKey("Esc", .navigation(.escape), utility: true),
@@ -1273,6 +1335,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         invalidateIntrinsicContentSize()
         setNeedsLayout()
         onHeightChange?(desiredHeight)
+        if styleChanged { updateMenus() }
     }
 
     override func layoutSubviews() {
@@ -1295,6 +1358,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         let hostSize = availableHostSize ?? sceneSize
         let roomChanged = ((hostHeight ?? .infinity) >= 760) != ((hostSize?.height ?? .infinity) >= 760)
         hostHeight = hostSize?.height
+        let widthChanged = isWideHost != (usableWidth >= 440)
+        isWideHost = usableWidth >= 440
         let previouslyPreferredCompact = prefersCompactHeight
         prefersCompactHeight = KeyboardHeightPolicy.resolve(mode: preferences.settings.heightMode,
             availableHeight: hostSize.map { Double($0.height) },
@@ -1318,7 +1383,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             if !isEditingSnippet, engine.settings.style != activeStyle { engine.settings = effectiveSettings }
             if !ProcessInfo.processInfo.arguments.contains("--layout-diagnostics") { accessibilityValue = resolved.rawValue }
             rebuild()
-        } else if heightChanged || previouslyPreferredCompact != prefersCompactHeight {
+        } else if heightChanged || widthChanged || previouslyPreferredCompact != prefersCompactHeight {
             invalidateIntrinsicContentSize()
             onHeightChange?(desiredHeight)
         }
@@ -1623,6 +1688,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 else { uppercase.toggle(); capsLock = false }
                 lastShiftTap = Date()
             }
+            // A sentence's capital belongs to the letters. It is dropped on the
+            // way to another page, so work it out again on the way back.
+            if action == .mode || action == .function { updateAutoCapitalization() }
             rebuild()
             if action == .shift { updateCombinedMenu() }
             refreshContext(); return
@@ -1668,6 +1736,14 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         }
         if !handled { showStatus(pending.isEmpty ? "Host limits cursor movement" : "Shortcut unavailable · use the client’s keys") }
         if action != .space || !pending.isEmpty { lastSpaceTime = .distantPast }
+        if case .text(let text) = action, text == "'", pending.isEmpty, numbers, !functionLayer,
+           engine.settings.smartEditingEnabled, matchedField?.kind != .number,
+           let before = engine.document.contextBeforeInput(maximumCharacters: 2), before.count == 2,
+           before.last == "'", before.first?.isLetter == true {
+            // An apostrophe right after a letter is a contraction or a
+            // possessive, so a letter comes next: go back to the letters.
+            numbers = false; moreSymbols = false; rebuild()
+        }
         if case .text = action, capturedUppercase == nil {
             if shiftHeld { shiftUsed = true }
             if uppercase && !capsLock { uppercase = false; autoShifted = false; rebuild() }
@@ -1755,6 +1831,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
 
     /// Chooses what the suggestion bar offers for the text at the cursor.
     private func updateBar(completions: [String]) {
+        // The text may have changed: a preview still waiting is for old text.
+        previewTask?.cancel(); previewTask = nil
         guard wantsBar else {
             if !barEntries.isEmpty { barEntries = []; suggestionBar.show([]) }
             return
@@ -1782,15 +1860,39 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             if entries.isEmpty {
                 if let correction = engine.revertibleCorrection {
                     entries.append(.revert(original: correction.original))
-                } else if let word = wordToOffer() {
-                    entries.append(.addWord(word))
+                    entries += completions.map(BarEntry.completion)
+                } else if let pending = pendingCorrectionWhenReady() {
+                    // Space is about to change this word: say to what, with the
+                    // word as typed beside it, before it happens.
+                    entries = [.keepTyped(pending.original), .correction(pending.corrected)]
+                    let shown = pending.corrected.lowercased()
+                    entries += completions.filter { $0.lowercased() != shown }.prefix(1).map(BarEntry.completion)
+                } else {
+                    if let word = wordToOffer() { entries.append(.addWord(word)) }
+                    entries += completions.map(BarEntry.completion)
                 }
-                entries += completions.map(BarEntry.completion)
             }
         }
         guard entries != barEntries else { return }
         barEntries = entries
         suggestionBar.show(entries.map(barItem))
+    }
+
+    /// What Space will change the word being typed to, when that is known or
+    /// costs nothing to find. Otherwise nil for now: the bar keeps its usual
+    /// entries, and the answer is worked out once typing pauses.
+    private func pendingCorrectionWhenReady() -> (original: String, corrected: String)? {
+        if engine.pendingCorrectionIsReady || correctionPreviewDelay <= .zero { return engine.pendingCorrection }
+        let delay = correctionPreviewDelay
+        previewTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.previewTask = nil
+            // The engine keeps the answer for this text, so the refresh shows it.
+            _ = self.engine.pendingCorrection
+            self.refreshContext()
+        }
+        return nil
     }
 
     /// A word the spelling checker does not know, which the person may want
@@ -1814,6 +1916,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             return .init(title: "+ “\(word)”", spoken: "Add \(word) to your words", emphasized: true)
         case .revert(let original):
             return .init(title: "↩ “\(original)”", spoken: "Undo the correction and keep \(original)", emphasized: true)
+        case .keepTyped(let word):
+            return .init(title: "“\(word)”", spoken: "Keep \(word) as typed", holdHint: "Add \(word) to your words")
+        case .correction(let word):
+            return .init(title: word, spoken: "\(word). Space changes the word to this.", emphasized: true)
         case .snippetNext(let hint):
             let name = hint.placeholder.isEmpty ? "Next stop" : hint.placeholder
             return .init(title: "\(name) ⇥ \(hint.index)/\(hint.count)",
@@ -1845,6 +1951,11 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             addWord(word)
         case .revert:
             engine.revertCorrection()
+        case .keepTyped:
+            engine.keepTypedWord()
+        case .correction:
+            // The same as Space: the correction, then one space.
+            engine.type(" ")
         case .snippetNext:
             engine.advanceSnippet()
         case .snippetDone:
@@ -1857,6 +1968,16 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         playKeyFeedback()
         lastSpaceTime = .distantPast
         updateAutoCapitalization()
+        refreshContext()
+    }
+
+    /// Holding the word as typed adds it to the person's words, so it is
+    /// never corrected again. Any other entry acts as it does on a tap.
+    private func holdBarEntry(_ index: Int) {
+        guard barEntries.indices.contains(index), !isEditingSnippet else { return }
+        guard case .keepTyped(let word) = barEntries[index] else { selectBarEntry(index); return }
+        addWord(word)
+        playKeyFeedback()
         refreshContext()
     }
 
@@ -2095,7 +2216,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         let geometry = KeyGeometry(centers: swipeKeyCenters())
         let touches = geometry == nil ? [] : engine.correctionTouches
         if corrector.isKnown(word, document: document) {
-            if let geometry { learnTaps(word, touches: touches, geometry: geometry) }
+            // The bar's preview asks about a word still being typed: no word
+            // has been accepted yet, so there is nothing to learn from.
+            if let geometry, !engine.isPreviewingCorrection { learnTaps(word, touches: touches, geometry: geometry) }
             return nil
         }
         guard prose.isMisspelled(word) else { return nil }
@@ -2555,7 +2678,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             ]),
             UIMenu(title: "Layout & keys", image: UIImage(systemName: "keyboard"), children: [
                 size, toggle("Show number row in full layouts", \.showNumberRow),
-                toggle("Extra editing row on wide layouts", \.showNavigationRow), toggle("Show number hints", \.showKeyHints),
+                toggle("Extra editing row on wide layouts", \.showNavigationRow),
+                // Each style keeps its own choice; the menu shows the one in use.
+                activeStyle == .everyday ? toggle("Show number hints in Everyday", \.showEverydayKeyHints)
+                    : toggle("Show number hints", \.showKeyHints),
                 toggle("Key press previews", \.keyPreviews), toolbarKeys
             ]),
             UIMenu(title: "Gestures & feedback", children: [
@@ -2878,7 +3004,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         // Not resolved: the text is offered again while its request is current.
         pendingDictation = nil
         clearModifiers(); isScrubbing = false
-        activeKeyPresses = []; keyPresses = [:]; shiftHeld = false; shiftUsed = false
+        activeKeyPresses = []; keyPresses = [:]; committedPresses = []; shiftHeld = false; shiftUsed = false
+        previewTask?.cancel(); previewTask = nil
         if needsKeyRebuild { needsKeyRebuild = false; rebuild() }
         updateLetterLegends()
         updateModifierButtons()
@@ -2924,10 +3051,14 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard !isEditingSnippet, alternatesPopup == nil else { return false }
         guard !UIAccessibility.isVoiceOverRunning, !UIAccessibility.isSwitchControlRunning else { return false }
-        if gestureRecognizer.view is KeyButton {
+        if let key = gestureRecognizer.view as? KeyButton {
+            // A space already typed by rollover is finished: it does not also move the cursor.
+            if committedPresses.contains(ObjectIdentifier(key)) { return false }
             // Once the hold has become the trackpad, the key keeps the touch.
             return !trackpadActive && preferences.settings.cursorScrubbing && preferences.settings.compatibility != .terminal && modifiers.isEmpty
         }
+        // A letter already typed by rollover cannot also start a swipe.
+        guard committedPresses.isEmpty else { return false }
         guard preferences.settings.swipeTyping, preferences.settings.smartEditingEnabled, !numbers, !functionLayer, modifiers.isEmpty else { return false }
         guard letterKey(at: gestureRecognizer.location(in: self)) != nil else { return false }
         // A letter pressed with a modifier is a shortcut, not the start of a swipe.

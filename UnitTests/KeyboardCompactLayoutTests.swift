@@ -304,6 +304,32 @@ struct KeyboardCompactLayoutTests {
         #expect(shortRow >= 40 && shortRow < tallRow)
     }
 
+    /// A closed Duo is as wide as the largest iPhones, where the system
+    /// keyboard's rows are 56 pt apart. Everyday matches that there; the Code
+    /// style, with a row more and a toolbar, keeps its tighter rows.
+    @Test func everydayRowsOnShortScreensAreSpacedLikeTheSystemKeyboard() throws {
+        let (preferences, suite) = try store()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        func pitch(_ style: KeyboardStyle, in host: CGSize) throws -> CGFloat {
+            preferences.settings.style = style
+            let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
+            layout(keyboard, in: host)
+            #expect(!keyboard.isCompactHeight)
+            let keys = visibleKeys(in: keyboard)
+            #expect(keys.allSatisfy { keyboard.bounds.contains($0.frame) })
+            return try button("a", in: keyboard).frame.minY - button("q", in: keyboard).frame.minY
+        }
+        let closedDuo = CGSize(width: 466, height: 678), smallPhone = CGSize(width: 375, height: 667)
+        #expect(try abs(pitch(.everyday, in: closedDuo) - 56) < 0.5)
+        #expect(try abs(pitch(.code, in: closedDuo) - 48) < 0.5)
+        // A narrow short screen gets the system keyboard's 54 pt there.
+        #expect(try abs(pitch(.everyday, in: smallPhone) - 54) < 0.5)
+        #expect(try abs(pitch(.code, in: smallPhone) - 48) < 0.5)
+        // Taller screens are unchanged: both styles use the chosen key size.
+        #expect(try abs(pitch(.everyday, in: CGSize(width: 393, height: 852)) - 54) < 0.5)
+        #expect(try abs(pitch(.code, in: CGSize(width: 393, height: 852)) - 54) < 0.5)
+    }
+
     @Test func holdingATopRowLetterTypesItsHintedDigit() async throws {
         let (preferences, suite) = try store()
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
@@ -372,6 +398,37 @@ struct KeyboardCompactLayoutTests {
         try tap("space", in: literal)
         try tap("space", in: literal)
         #expect(code.text == "h  ")
+    }
+
+    @Test func comingBackFromNumbersKeepsTheSentenceCapital() throws {
+        let (preferences, suite) = try store()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let document = MemoryDocument()
+        document.capitalizesSentences = true
+        let keyboard = CodingKeyboardView(document: document, preferences: preferences)
+        layout(keyboard, in: CGSize(width: 390, height: 844))
+        keyboard.hostContextDidChange()
+        try tap("I", in: keyboard)
+        try tap("space", in: keyboard)
+        // A sentence that ends on the numbers page: the capital for the next
+        // one can only be shown once the letters are back.
+        try tap("123", in: keyboard)
+        try tap("5", in: keyboard)
+        try tap(".", in: keyboard)
+        try tap("space", in: keyboard)
+        try tap("ABC", in: keyboard)
+        try tap("T", in: keyboard)
+        try tap("o", in: keyboard)
+        #expect(document.text == "I 5. To")
+
+        // A number in the middle of a sentence brings no capital with it.
+        try tap("space", in: keyboard)
+        try tap("123", in: keyboard)
+        try tap("5", in: keyboard)
+        try tap("space", in: keyboard)
+        try tap("ABC", in: keyboard)
+        try tap("o", in: keyboard)
+        #expect(document.text == "I 5. To 5 o")
     }
 
     @Test func returnKeyShowsTheHostTitle() throws {

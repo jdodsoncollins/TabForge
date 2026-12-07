@@ -31,6 +31,10 @@ public enum ProbeStep: String, CaseIterable, Sendable {
     case openedApp, openAppFailed
     case dictationInserted, dictationExpired, dictationSkipped
     case pasted, pasteEmpty, wordsSaved, wordsSaveFailed
+    /// iOS has left the request for its names and text shortcuts unanswered
+    /// for two seconds. Corrections that need the word list wait for it. New
+    /// steps go last: `code` is a position in this list.
+    case lexiconUnanswered
 
     /// A stable single character pair for compact reports.
     var code: String {

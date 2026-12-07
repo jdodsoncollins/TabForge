@@ -31,15 +31,60 @@ struct KeyboardThemeTests {
         #expect(!control.isSelected && !option.isSelected)
         c.sendActions(for: .touchUpInside)
         #expect(document.text.hasSuffix("c"))
+        // Plain letters are typed in the order they went down, whatever the
+        // order the fingers lift in.
         let keys = try ["key.q", "key.w", "key.e", "key.r"].map(button)
         keys.forEach { $0.sendActions(for: .touchDown) }
+        #expect(document.text.hasSuffix("cqwe"))
         keys.reversed().forEach { $0.sendActions(for: .touchUpInside) }
-        #expect(document.text.hasSuffix("crewq"))
+        #expect(document.text.hasSuffix("cqwer"))
         #expect(!keys.contains { $0.isExclusiveTouch })
         let left = try button("keyboard.arrow.left")
         control.sendActions(for: .touchDown); left.sendActions(for: .touchDown)
         control.sendActions(for: .touchUpInside); left.sendActions(for: .touchUpInside)
         #expect(document.text.hasSuffix("\u{1B}[1;5D"))
+    }
+
+    /// Rollover: two thumbs that overlap type their letters in the order the
+    /// keys went down, and the first finger's own release adds nothing.
+    @Test func aHeldLetterIsTypedWhenTheNextKeyGoesDown() throws {
+        let (preferences, suite) = try store()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let document = MemoryDocument()
+        let keyboard = CodingKeyboardView(document: document, preferences: preferences)
+        func button(_ id: String) throws -> UIButton {
+            try #require(keyboard.subviews.first { $0.accessibilityIdentifier == id } as? UIButton)
+        }
+        let t = try button("key.t"), h = try button("key.h"), e = try button("key.e")
+        let space = try button("key.space"), delete = try button("key.Delete")
+        t.sendActions(for: .touchDown)
+        #expect(document.text.isEmpty)
+        h.sendActions(for: .touchDown)
+        #expect(document.text == "t")
+        // The second finger lifts first. The first then slides off its key,
+        // which used to drop the letter.
+        h.sendActions(for: .touchUpInside)
+        t.sendActions(for: .touchUpOutside)
+        #expect(document.text == "th")
+        // Space commits a held letter, and a letter commits a held Space.
+        e.sendActions(for: .touchDown); space.sendActions(for: .touchDown)
+        #expect(document.text == "the")
+        e.sendActions(for: .touchUpInside)
+        t.sendActions(for: .touchDown)
+        #expect(document.text == "the ")
+        space.sendActions(for: .touchUpInside)
+        // Delete goes down after the letter, so it removes that letter.
+        delete.sendActions(for: .touchDown)
+        #expect(document.text == "the t")
+        t.sendActions(for: .touchCancel)
+        delete.sendActions(for: .touchUpInside)
+        #expect(document.text == "the ")
+        // A lone press that slides off its key still types nothing.
+        h.sendActions(for: .touchDown); h.sendActions(for: .touchUpOutside)
+        #expect(document.text == "the ")
+        // Every press has ended, so a single tap types once.
+        e.sendActions(for: .touchDown); e.sendActions(for: .touchUpInside)
+        #expect(document.text == "the e")
     }
 
     @Test func overlappingShiftAndPageChangesDoNotReplacePressedKeys() throws {

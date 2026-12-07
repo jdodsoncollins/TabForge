@@ -81,6 +81,154 @@ struct KeyboardEverydayTests {
         #expect(document.text.contains("36") && document.text != "total = 12 * 3")
     }
 
+    private func tap(_ id: String, in keyboard: CodingKeyboardView) throws {
+        let key = try #require(find(id, in: keyboard) as? UIButton)
+        key.sendActions(for: .touchDown); key.sendActions(for: .touchUpInside)
+    }
+
+    private func titles(in keyboard: CodingKeyboardView) -> [String] {
+        chips(in: keyboard).compactMap { $0.title(for: .normal) }
+    }
+
+    /// "Please teh" in a field that allows correction, with a spelling service
+    /// that knows one slip.
+    private func correcting() throws -> (CodingKeyboardView, MemoryDocument, SuggestionBar) {
+        let (keyboard, _, document) = make(text: "Please teh") { $0.style = .everyday; $0.autocorrectProse = true }
+        document.allowsAutocorrection = true
+        keyboard.engine.correctionProvider = { ["teh": "the"][$0] }
+        // Ask at once; the wait for a pause in typing has its own test.
+        keyboard.correctionPreviewDelay = .zero
+        keyboard.refreshContext()
+        let bar = try #require(find("keyboard.suggestions", in: keyboard) as? SuggestionBar)
+        bar.touchGuard = 0
+        return (keyboard, document, bar)
+    }
+
+    /// Finding a correction can take a pass over the whole word list, so the
+    /// bar asks only once typing pauses, never between two key presses.
+    @Test func theBarWorksOutTheCorrectionOnlyAfterTypingPauses() async throws {
+        let (keyboard, _, document) = make(text: "Please te") { $0.style = .everyday; $0.autocorrectProse = true }
+        document.allowsAutocorrection = true
+        var asked: [String] = []
+        keyboard.engine.correctionProvider = { asked.append($0); return ["teh": "the"][$0] }
+        keyboard.correctionPreviewDelay = .milliseconds(50)
+        try tap("key.h", in: keyboard)
+        #expect(document.text == "Please teh")
+        #expect(asked.isEmpty && !titles(in: keyboard).contains("the"))
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(asked == ["teh"])
+        #expect(Array(titles(in: keyboard).prefix(2)) == ["“teh”", "the"])
+        // A key pressed before the pause is over drops the question: Space
+        // corrects at once, and nothing is asked about the old text later.
+        try tap("key.space", in: keyboard)
+        for key in ["key.t", "key.e", "key.h", "key.space"] { try tap(key, in: keyboard) }
+        #expect(document.text == "Please the the ")
+        let afterTyping = asked
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(asked == afterTyping)
+        #expect(asked == ["teh", "teh", "teh"])
+    }
+
+    @Test func theBarSaysWhatSpaceWillChangeBeforeItHappens() throws {
+        var (keyboard, document, _) = try correcting()
+        #expect(Array(titles(in: keyboard).prefix(2)) == ["“teh”", "the"])
+        #expect(document.text == "Please teh")
+        // Space does what the bar said, and the bar then offers the way back.
+        try tap("key.space", in: keyboard)
+        #expect(document.text == "Please the ")
+        #expect(titles(in: keyboard).first == "↩ “teh”")
+        // Tapping the correction is the same as Space.
+        (keyboard, document, _) = try correcting()
+        chips(in: keyboard)[1].sendActions(for: .touchUpInside)
+        #expect(document.text == "Please the ")
+        // With autocorrect off, Space changes nothing, so nothing is announced.
+        let (plain, _, text) = make(text: "Please teh") { $0.style = .everyday }
+        text.allowsAutocorrection = true
+        plain.engine.correctionProvider = { ["teh": "the"][$0] }
+        plain.refreshContext()
+        #expect(!titles(in: plain).contains("the"))
+    }
+
+    @Test func theTypedWordCanBeKeptFromTheBarOrSavedByHoldingIt() throws {
+        var (keyboard, document, bar) = try correcting()
+        chips(in: keyboard)[0].sendActions(for: .touchUpInside)
+        #expect(document.text == "Please teh ")
+        #expect(!titles(in: keyboard).contains("↩ “teh”"))
+        // Holding the typed word adds it to the person's words. Nothing is
+        // typed, and the word is no longer due to change.
+        (keyboard, document, bar) = try correcting()
+        #expect(chips(in: keyboard)[0].accessibilityCustomActions?.map(\.name) == ["Add teh to your words"])
+        bar.onHold?(0)
+        #expect(document.text == "Please teh")
+        #expect(keyboard.engine.vocabulary.contains("teh"))
+        #expect(!titles(in: keyboard).contains("the"))
+        try tap("key.space", in: keyboard)
+        #expect(document.text == "Please teh ")
+    }
+
+    @Test func punctuationCorrectsTheWordBeforeIt() throws {
+        let (keyboard, document, _) = try correcting()
+        try tap("key..", in: keyboard)
+        #expect(document.text == "Please the.")
+        #expect(titles(in: keyboard).first == "↩ “teh”")
+        chips(in: keyboard)[0].sendActions(for: .touchUpInside)
+        #expect(document.text == "Please teh.")
+    }
+
+    @Test func anApostropheAfterALetterReturnsToTheLetters() throws {
+        let (keyboard, _, document) = make(text: "don") { $0.style = .everyday }
+        try tap("key.123", in: keyboard)
+        #expect(find("key.t", in: keyboard) == nil)
+        try tap("key.'", in: keyboard)
+        #expect(document.text == "don'")
+        #expect(find("key.ABC", in: keyboard) == nil)
+        try tap("key.t", in: keyboard)
+        #expect(document.text == "don't")
+        // Anywhere else an apostrophe opens a quotation, and the page stays.
+        try tap("key.space", in: keyboard)
+        try tap("key.123", in: keyboard)
+        try tap("key.'", in: keyboard)
+        #expect(find("key.ABC", in: keyboard) != nil)
+    }
+
+    @Test func everydayHidesNumberHintsUntilAskedAndStillOffersTheDigitOnAHold() throws {
+        let (keyboard, store, _) = make { $0.style = .everyday }
+        func hints() throws -> [String] {
+            try #require(find("key.q", in: keyboard) as? UIButton).subviews.compactMap { ($0 as? UILabel)?.text }
+        }
+        #expect(try !hints().contains("1"))
+        #expect(try #require(find("key.q", in: keyboard) as? UIButton).accessibilityCustomActions?.map(\.name).contains("Type 1") == true)
+        // The gear offers the Everyday choice while Everyday is showing.
+        func menuTitles(_ elements: [UIMenuElement]) -> [String] {
+            elements.flatMap { element in [element.title] + menuTitles((element as? UIMenu)?.children ?? []) }
+        }
+        let bar = try #require(find("keyboard.suggestions", in: keyboard) as? SuggestionBar)
+        let offered = menuTitles(bar.menuButton.menu?.children ?? [])
+        #expect(offered.contains("Show number hints in Everyday") && !offered.contains("Show number hints"))
+        store.settings.showEverydayKeyHints = true
+        keyboard.applySettings()
+        #expect(try hints().contains("1"))
+        // The Code style keeps its own setting, which starts on.
+        let (code, _, _) = make()
+        #expect((find("key.q", in: code) as? UIButton)?.subviews.compactMap { ($0 as? UILabel)?.text }.contains("1") == true)
+    }
+
+    @Test func everydayLeavesTheDeletingPullShortcutsOffByDefault() throws {
+        func shortcuts(_ id: String, in keyboard: CodingKeyboardView) throws -> [String] {
+            (try #require(find(id, in: keyboard) as? UIButton).accessibilityCustomActions ?? [])
+                .map(\.name).filter { $0.hasPrefix("Shortcut: ") }
+        }
+        let (everyday, store, _) = make { $0.style = .everyday }
+        for letter in ["d", "w", "k", "u"] { #expect(try shortcuts("key." + letter, in: everyday).isEmpty) }
+        #expect(try !shortcuts("key.a", in: everyday).isEmpty)
+        // One the person assigns still runs.
+        store.settings.gestureOverrides = ["w": GestureAction.command(.deleteWord).rawValue]
+        everyday.applySettings()
+        #expect(try !shortcuts("key.w", in: everyday).isEmpty)
+        let (code, _, _) = make()
+        for letter in ["d", "w", "k", "u"] { #expect(try !shortcuts("key." + letter, in: code).isEmpty) }
+    }
+
     @Test func aTapRightAfterAKeyPressDoesNotPickASuggestion() throws {
         let (keyboard, _, document) = make(text: "12 * 3") { $0.style = .everyday }
         keyboard.refreshContext()

@@ -149,10 +149,11 @@ struct KeyboardEverydayTests {
         #expect(!titles(in: plain).contains("the"))
     }
 
-    /// What the space bar shows, and the value VoiceOver reads for it.
-    private func spaceBar(in keyboard: CodingKeyboardView) throws -> (legend: String?, value: String?) {
+    /// What the space bar shows, the value VoiceOver reads for it, and
+    /// whether the key is outlined.
+    private func spaceBar(in keyboard: CodingKeyboardView) throws -> (legend: String?, value: String?, outlined: Bool) {
         let space = try #require(find("key.space", in: keyboard) as? UIButton)
-        return (space.subviews.compactMap { $0 as? UILabel }.first?.text, space.accessibilityValue)
+        return (space.subviews.compactMap { $0 as? UILabel }.first?.text, space.accessibilityValue, space.layer.borderWidth > 0)
     }
 
     /// The Code style has no bar unless it is turned on, and a short keyboard
@@ -164,18 +165,18 @@ struct KeyboardEverydayTests {
         keyboard.engine.correctionProvider = { ["teh": "the"][$0] }
         keyboard.correctionPreviewDelay = .zero
         let plain = try spaceBar(in: keyboard)
-        #expect(plain.value == nil && keyboard.spacePreview == nil)
+        #expect(plain.value == nil && !plain.outlined && keyboard.spacePreview == nil)
         keyboard.refreshContext()
         #expect(keyboard.spacePreview == "the")
         var shown = try spaceBar(in: keyboard)
-        #expect(shown.legend == "→ the" && shown.value == "Changes the word to the")
+        #expect(shown.legend == "→ the" && shown.value == "Changes the word to the" && shown.outlined)
         // Saying so changes nothing.
         #expect(document.text == "Please teh")
         // Space does what its label said, and the label goes back.
         try tap("key.space", in: keyboard)
         #expect(document.text == "Please the ")
         shown = try spaceBar(in: keyboard)
-        #expect(shown.legend == plain.legend && shown.value == nil && keyboard.spacePreview == nil)
+        #expect(shown.legend == plain.legend && shown.value == nil && !shown.outlined && keyboard.spacePreview == nil)
         // The same slip typed again is announced again, and one more letter
         // makes it another word, so the promise is withdrawn at once.
         for key in ["key.t", "key.e", "key.h"] { try tap(key, in: keyboard) }
@@ -184,7 +185,7 @@ struct KeyboardEverydayTests {
         try tap("key.m", in: keyboard)
         #expect(document.text == "Please the tehm")
         shown = try spaceBar(in: keyboard)
-        #expect(shown.legend == plain.legend && shown.value == nil && keyboard.spacePreview == nil)
+        #expect(shown.legend == plain.legend && shown.value == nil && !shown.outlined && keyboard.spacePreview == nil)
 
         // With autocorrect off, Space changes nothing, so it promises nothing.
         let (off, _, text) = make(text: "Please teh") { $0.style = style }
@@ -211,10 +212,11 @@ struct KeyboardEverydayTests {
         #expect(keyboard.isCompactHeight)
         #expect(find("keyboard.suggestions", in: keyboard)?.isHidden != false)
         let shown = try spaceBar(in: keyboard)
-        #expect(shown.legend == "→ the" && shown.value == "Changes the word to the")
+        #expect(shown.legend == "→ the" && shown.value == "Changes the word to the" && shown.outlined)
         try tap("key.space", in: keyboard)
         #expect(document.text == "Please the ")
-        #expect(try spaceBar(in: keyboard).value == nil)
+        let after = try spaceBar(in: keyboard)
+        #expect(after.value == nil && !after.outlined)
     }
 
     /// Like the bar, the space bar asks only once typing pauses, never

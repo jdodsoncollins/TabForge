@@ -38,6 +38,9 @@ private final class KeyButton: UIButton {
     private(set) var touchDownPoint: CGPoint?
     let legend = UILabel()
     let hint = UILabel()
+    /// Room kept between the legend and the key's sides. A key that can show
+    /// a word, like the space bar, keeps more, so the word never runs edge to edge.
+    var legendInset: CGFloat = 1 { didSet { if oldValue != legendInset { setNeedsLayout() } } }
     var baseColor: UIColor
     var highlightColor: UIColor
     override var isHighlighted: Bool { didSet { backgroundColor = isHighlighted ? highlightColor : baseColor } }
@@ -97,7 +100,7 @@ private final class KeyButton: UIButton {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        legend.frame = bounds.insetBy(dx: 1, dy: 2)
+        legend.frame = bounds.insetBy(dx: legendInset, dy: 2)
         hint.frame = CGRect(x: 2, y: 2, width: bounds.width - 6, height: 12)
     }
 }
@@ -607,6 +610,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             view.swipeLayer.strokeColor = view.palette.accent.resolvedColor(with: view.traitCollection).cgColor
             view.updateKeyFonts()
             view.updateModifierButtons()
+            view.showSpacePreview()
             if let draft = view.snippetDraft {
                 view.snippetPanel?.update(draft); view.setNeedsLayout()
                 view.onHeightChange?(view.desiredHeight)
@@ -1303,6 +1307,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         // Like the system keyboard, only phone-sized layouts label the space bar.
         if palette.matchesSystem && !isCompactHeight && layout.hasFullSymbolRow { space.legend.text = nil }
         spaceLegend = space.legend.text
+        space.legendInset = 6
         bottom.append(space)
         if !isCompactHeight || everyday { bottom.append(makeKey(".", .text("."))) }
         // On the narrowest wide layout the globe would squeeze five keys to
@@ -1915,10 +1920,15 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         if let spacePreview, !isEditingSnippet {
             space.legend.text = "→ " + spacePreview
             space.legend.textColor = palette.accent
+            // The Code style's bracket keys are in the accent color too, so
+            // an outline marks the one key that is about to change something.
+            space.layer.borderWidth = 2
+            space.layer.borderColor = palette.accent.resolvedColor(with: traitCollection).cgColor
             space.accessibilityValue = "Changes the word to " + spacePreview
         } else {
             space.legend.text = spaceLegend
             space.legend.textColor = palette.text
+            space.layer.borderWidth = 0
             space.accessibilityValue = nil
         }
     }

@@ -1308,6 +1308,8 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         if palette.matchesSystem && !isCompactHeight && layout.hasFullSymbolRow { space.legend.text = nil }
         spaceLegend = space.legend.text
         space.legendInset = 6
+        // A long correction may shrink further here before it is cut short.
+        space.legend.minimumScaleFactor = 0.45
         bottom.append(space)
         if !isCompactHeight || everyday { bottom.append(makeKey(".", .text("."))) }
         // On the narrowest wide layout the globe would squeeze five keys to

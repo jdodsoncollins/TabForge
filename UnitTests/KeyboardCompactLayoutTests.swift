@@ -659,7 +659,7 @@ struct KeyboardCompactLayoutTests {
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         preferences.settings.style = style
         // Even a row the person put Dictate in.
-        preferences.settings.toolbarKeys = [.escape, .tab, .dictate, .left, .right]
+        preferences.settings.toolbarKeys = [.escape, .tab, .left, .right, .dictate]
         let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
         var dictations = 0
         keyboard.onDictate = { dictations += 1 }
@@ -701,7 +701,7 @@ struct KeyboardCompactLayoutTests {
         #expect(dictations == 0)
         #expect(try !status().isHidden && status().text?.contains("Allow Full Access") == true)
         // The stored row is untouched.
-        #expect(preferences.settings.toolbarKeys == [.escape, .tab, .dictate, .left, .right])
+        #expect(preferences.settings.toolbarKeys == [.escape, .tab, .left, .right, .dictate])
 
         // Allowing Full Access brings all of it back and drops the note.
         keyboard.hasFullAccess = true

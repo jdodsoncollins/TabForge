@@ -98,7 +98,7 @@ struct ProseInputTests {
         for width in [308.0, 363, 822, 1354] {
             #expect(ToolbarKey.shown(ToolbarKey.defaults, width: width, offersDictate: false) == plain)
         }
-        let chosen: [ToolbarKey] = [.escape, .tab, .dictate, .left, .right, .paste]
+        let chosen: [ToolbarKey] = [.escape, .tab, .left, .right, .dictate, .paste]
         #expect(ToolbarKey.shown(chosen, width: 363, offersDictate: false) == [.escape, .tab, .left, .right, .paste])
         #expect(ToolbarKey.shown(chosen, width: 363, offersDictate: true) == chosen)
         // The stored choice is untouched, so the key returns with Full Access.

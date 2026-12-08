@@ -2,9 +2,9 @@ TabForge is a keyboard extension and a companion app with setup help, a code pla
 
 Version 2.0.0 adds an Everyday keyboard style, a suggestion bar, pull-down shortcuts on letters, a personal word list, a Dictate key, and an optional Full Access request.
 
-Full Access is optional (4.4.1). The keyboard works fully without it. Four features in the gear menu need it, each with its own switch. Dictate inside the keyboard is on once Full Access is allowed and can be turned off. Haptic feedback, a Paste key (reads the clipboard only when pressed) and saving added words to the app (one App Group file) stay off until turned on. With or without Full Access the keyboard makes no network requests, has no analytics, and does not store or send typing. The app's Settings > Full Access explains each switch.
+Full Access is optional (4.4.1). Typing and every other feature work without it. Four features need it, each with its own switch in the gear menu. The Dictate key appears only with Full Access; recording inside the keyboard is then on and can be turned off. Haptic feedback, a Paste key (reads the clipboard only when pressed) and saving added words to the app (one App Group file) stay off until turned on. With or without Full Access the keyboard makes no network requests, has no analytics, and does not store or send typing. The app's Settings > Full Access explains each switch.
 
-Dictate key: a keyboard cannot record without Full Access, so the mic key opens TabForge's own containing app, only when the user taps it and never another app. The app asks for microphone and Speech Recognition permission, requires on-device recognition with no cloud fallback, and shows the text for review. Send to the keyboard writes it to the App Group, and the keyboard inserts it once when the user returns to the app they were typing in; it is ignored after five minutes. Copy instead uses the clipboard. If the keyboard cannot open the app, the key says so and nothing else happens.
+Dictate key: a keyboard cannot record without Full Access, so the mic key is hidden until the user allows it, and the last row of the gear menu says why. With Full Access it records in the keyboard. If that cannot start (permission not yet given, its switch off, or low memory) it opens TabForge's own containing app, only when the user taps it and never another app. The app asks for microphone and Speech Recognition permission, requires on-device recognition with no cloud fallback, and shows the text for review. Send to the keyboard writes it to the App Group, and the keyboard inserts it once when the user returns to the app they were typing in; it is ignored after five minutes. Copy instead uses the clipboard.
 
 Dictation inside the keyboard records only after a press of Dictate, shows a listening strip, stops after 60 seconds, and needs the app's microphone and Speech permission; otherwise the key opens the app as above. It uses a hidden WKWebView that loads only a page bundled in the keyboard, whose content policy blocks every network load, and Apple's on-device recognizer. Nothing is stored.
 
@@ -13,8 +13,8 @@ How to test:
 2. Add the keyboard: Settings > General > Keyboard > Keyboards > Add New Keyboard > TabForge. Full Access can stay off.
 3. In any app, hold the globe key and choose TabForge. The globe also switches to the next keyboard.
 4. Gear > Keyboard style > Everyday shows the suggestion bar. Type 0x1F + 2 to see the calculator, or pull down on a letter for its shortcut.
-5. Tap the mic in the bar, dictate in the app, tap Send to the keyboard, then return to the first app. If iOS does not let the keyboard open the app, the key says so and typing is unaffected.
-6. Optional: allow Full Access in Settings, then tap the mic: it records in the keyboard, and the check mark inserts.
+5. With Full Access off there is no mic key. The last row of the gear menu, "Dictate needs Full Access", says why.
+6. Optional: allow Full Access in Settings. The mic key appears. The first tap opens TabForge to ask for microphone and Speech permission; after that it records in the keyboard, and the check mark inserts.
 
 Input profiles: Code editor pairs brackets and indents; line edits decline if the host gives too little context. Terminal · ANSI inserts tabs, Control characters and ANSI sequences for clients that forward them; it cannot send hardware key events. Remote desktop inserts literal text.
 

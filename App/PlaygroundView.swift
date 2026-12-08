@@ -139,7 +139,7 @@ struct SetupView: View {
                 }
                 Section("App compatibility") {
                     Text("Code editor mode suits normal text fields. Choose Terminal · ANSI only when your terminal accepts raw control sequences. Remote desktop mode sends literal text and tabs. Remote clients determine how those inputs reach the remote computer.")
-                    Text("iOS uses the system keyboard for password and phone fields. Apps can also decline custom keyboards. With Full Access the Dictate key records in the keyboard; without it, the key opens this app to record and returns the text to the keyboard; iOS’s own microphone key also works where the host shows it.")
+                    Text("iOS uses the system keyboard for password and phone fields. Apps can also decline custom keyboards. In other apps the Dictate key appears when Full Access is on, and records in the keyboard; iOS’s own microphone key also works where the host shows it.")
                         .foregroundStyle(.secondary)
                 }
             }

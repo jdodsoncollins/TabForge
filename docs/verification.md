@@ -4,7 +4,7 @@ This is a public summary of local checks, not an independent security audit. Sou
 
 ## Version 2.0.0 candidate, December 3, 2026
 
-Version 2.0.0 adds the Everyday style, the suggestion bar, word pairs, the personal word list, pull-down shortcuts, the space-bar trackpad, the Dictate handoff to the companion app, the optional Full Access request with one switch per feature, and on-device diagnostics. See [DESIGN.md](../DESIGN.md) and [PRIVACY.md](../PRIVACY.md).
+Version 2.0.0 adds the Everyday style, the suggestion bar, word pairs, the personal word list, pull-down shortcuts, the space-bar trackpad, the Dictate key (shown only with Full Access; it records in the keyboard or hands off to the companion app), the optional Full Access request with one switch per feature, and on-device diagnostics. See [DESIGN.md](../DESIGN.md) and [PRIVACY.md](../PRIVACY.md).
 
 Checked on simulators only, with Xcode 27.2 on iOS 27.2, at commit `20a5386`:
 
@@ -30,9 +30,9 @@ Not yet proven on a physical device, and therefore not claimed:
 
 - That the keyboard reads the companion app's shared settings with Full Access off.
 - That key clicks sound with Full Access off.
-- That the keyboard can open the companion app (the Dictate key and "Send this report to the TabForge app"). This relies on behavior Apple does not document; see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for its origin. If it fails, the key says so and nothing else changes.
+- That the keyboard can open the companion app (the Dictate key's fallback and "Send this report to the TabForge app"). This relies on behavior Apple does not document; see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for its origin. If no application object can be asked, the keyboard says so and nothing else changes. If iOS accepts the request and then ignores it, which recent versions may do without Full Access, the keyboard cannot tell and says nothing. For that reason build 28 offers Dictate only with Full Access; the gear menu's links to the app can still do nothing without it.
 - The memory limit iOS gives the extension, which the memory gates assume. Device checks in the app reports the real figure.
-- Dictation inside the keyboard (on with Full Access). It has not run on any device.
+- Dictation inside the keyboard (on with Full Access). It has not run on any device. Its two memory messages (a press that memory sends to the app, and a recording stopped by a memory warning, which keeps what it heard) are not covered by any automated test: the recorder and the extension's controller run only in the keyboard process. The wording of the first is tested (`aMemoryRefusalSaysWhetherItIsTheDeviceOrTheMoment`).
 
 The December 3, 2026 website privacy policy describes 2.0.0, with version notes for 1.2.0 and earlier, matching [PRIVACY.md](../PRIVACY.md).
 

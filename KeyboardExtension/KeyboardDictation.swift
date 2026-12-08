@@ -121,6 +121,18 @@ final class KeyboardDictation: NSObject, WKNavigationDelegate, WKUIDelegate, WKS
         if task == nil { complete() }
     }
 
+    /// Stops at once, frees the web view and delivers what was recognized so
+    /// far, without waiting for the recognizer. For a memory warning, where
+    /// the memory must go back now and the words should not be lost.
+    func finishNow() {
+        guard isActive else { cancel(); return }
+        let text = transcript
+        generation += 1
+        end()
+        tearDown()
+        onFinished?(text)
+    }
+
     /// Stops and discards everything, including the web view.
     func cancel() {
         guard isActive || webView != nil else { return }

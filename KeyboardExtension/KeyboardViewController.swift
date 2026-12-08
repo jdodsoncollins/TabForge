@@ -13,6 +13,8 @@ final class KeyboardViewController: UIInputViewController {
     private var notedFullAccess: Bool?
     /// Made only when in-keyboard dictation is first used.
     private var dictation: KeyboardDictation?
+    /// Whether the recording that just ended gave any text to place.
+    private var placedDictation = false
     /// The dictation request this keyboard is waiting on: a random number, the
     /// time, and which document asked. Never any text.
     private struct PendingDictation: Codable {
@@ -34,7 +36,8 @@ final class KeyboardViewController: UIInputViewController {
         inputView?.allowsSelfSizing = true
         inputView?.autoresizingMask = [.flexibleWidth]
         // Leave the system-provided dictation key enabled. TabForge's own
-        // Dictate key records here with Full Access, or hands off to the app.
+        // Dictate key is offered only with Full Access: it records here, or
+        // hands off to the app when recording here cannot start.
         hasDictationKey = false
         primaryLanguage = "en-US"
         // Reads, and never writes, the settings the companion app shares.
@@ -160,10 +163,25 @@ final class KeyboardViewController: UIInputViewController {
         super.didReceiveMemoryWarning()
         // Also lowers the optional language features for the rest of this process.
         keyboard?.note(.memoryWarning)
-        stopKeyboardDictation()
+        // A recording stops here to give its memory back. What it had heard
+        // is placed as if the check had been tapped, so the words are not lost.
+        let wasListening = dictation?.isActive == true
+        if wasListening {
+            dictation?.finishNow()
+            keyboard?.dictationPhase = nil
+        } else {
+            stopKeyboardDictation()
+        }
         dictation = nil
         keyboard?.handleMemoryWarning()
         cancelLexiconRequest()
+        // Said after the cleanup, which clears any message on screen: a
+        // recording never ends without a reason.
+        if wasListening {
+            keyboard?.showStatus(placedDictation
+                ? "Dictation stopped early: iOS is low on memory. What it heard was kept."
+                : "Dictation stopped: iOS is low on memory. Nothing was heard yet.", seconds: 5)
+        }
     }
     private func open(_ link: TabForgeLink) {
         if ContainingAppOpener.open(link.url, from: self) {
@@ -174,14 +192,23 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    /// Records in the keyboard when Full Access allows it, and otherwise opens
-    /// the app to record. For the app, the keyboard keeps only a request
+    /// Records in the keyboard, or opens the app to record when its switch is
+    /// off or memory is short. For the app, the keyboard keeps only a request
     /// number, the time and which document asked, so the text can be placed
     /// on return.
     private func startDictation() {
+        // Without Full Access the keyboard offers no Dictate at all: it cannot
+        // record, and iOS may ignore a request to open the app without saying so.
+        guard hasFullAccess else { keyboard.showStatus(CodingKeyboardView.dictateNeedsFullAccess, seconds: 5); return }
         // Pressing Dictate again while listening inserts, like the strip's check.
         if dictation?.isActive == true { finishKeyboardDictation(); return }
         if keyboard.canDictateInKeyboard { startKeyboardDictation(); return }
+        // Recording in the keyboard is switched on but memory rules it out:
+        // say so, so the switch never looks on while the app opens unexplained.
+        if let reason = keyboard.dictationMemoryRefusal {
+            keyboard.note(.dictationSkipped)
+            keyboard.showStatus(reason + " Opening TabForge to dictate instead.", seconds: 5)
+        }
         openAppToDictate()
     }
 
@@ -198,7 +225,8 @@ final class KeyboardViewController: UIInputViewController {
             self.keyboard.dictationPhase = nil
             // The same replacements the app applies to dictated text.
             let text = WordsFile.apply(self.preferences.settings.replacements, to: heard)
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self.keyboard.showStatus("Nothing was heard"); return }
+            self.placedDictation = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard self.placedDictation else { self.keyboard.showStatus("Nothing was heard"); return }
             // Text goes straight in only where the dictation began.
             if document == self.textDocumentProxy.documentIdentifier {
                 self.keyboard.insertDictated(text)
@@ -213,6 +241,7 @@ final class KeyboardViewController: UIInputViewController {
             self.keyboard.showStatus(failure.message + ". Opening TabForge to dictate instead.", seconds: 5)
             self.openAppToDictate()
         }
+        placedDictation = false
         keyboard.dictationPhase = .starting
         recorder.start(in: view)
     }

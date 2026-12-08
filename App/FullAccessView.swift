@@ -9,7 +9,7 @@ struct FullAccessView: View {
         List {
             Section {
                 Text("TabForge works without Full Access.").font(.headline)
-                Text("Typing, the suggestion bar, autocorrect, swipe, snippets, shortcuts, themes and dictation through this app all work with Full Access off. It is there for a few extras that iOS allows only with it.")
+                Text("Typing, the suggestion bar, autocorrect, swipe, snippets, shortcuts and themes all work with Full Access off. It is there for a few extras that iOS allows only with it, such as the keyboard’s Dictate key.")
                     .foregroundStyle(.secondary)
             }
             Section {
@@ -134,7 +134,7 @@ struct DeviceChecksView: View {
                 }
             }
             Section {
-                Text("Some behavior can only be checked on a real iPhone or iPad: whether the keyboard reads this app’s settings with Full Access off, how much memory iOS allows it, and whether it can open this app for dictation. This screen shows what your device reports.")
+                Text("Some behavior can only be checked on a real iPhone or iPad: whether the keyboard reads this app’s settings with Full Access off, how much memory iOS allows it, and whether it can open this app. This screen shows what your device reports.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -151,7 +151,9 @@ struct DeviceChecksView: View {
         case (.unreadable, _): findings.append("The keyboard could not read the shared settings on this device. It is using its own saved settings.")
         case (.notConfigured, _): findings.append("This build has no shared folder, so the keyboard keeps its own settings.")
         }
-        findings.append("The keyboard opened this app\(report.fullAccess ? "" : " with Full Access off"), so the Dictate key can hand off to it.")
+        findings.append(report.fullAccess
+            ? "The keyboard opened this app, so the Dictate key can hand off to it."
+            : "The keyboard opened this app with Full Access off, so the links in its gear menu work here. The Dictate key itself needs Full Access.")
         if let limit = report.limitMB {
             findings.append("iOS allows the keyboard about \(limit) MB on this device. TabForge turns off its larger features well before that.")
         } else {

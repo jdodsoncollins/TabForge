@@ -129,4 +129,11 @@ extension MemoryBudget {
         guard let headroom = reading.headroom else { return feature != .dictation }
         return headroom >= feature.headroom
     }
+
+    /// Whether this device has too little RAM for the feature however much is
+    /// free, so the keyboard can say so once and for all instead of leaving a
+    /// switch that looks on and does nothing.
+    public static func deviceIsTooSmall(for feature: MemoryFeature, reading: MemoryReading) -> Bool {
+        reading.physicalMemory > 0 && reading.physicalMemory < feature.minimumPhysicalMemory
+    }
 }

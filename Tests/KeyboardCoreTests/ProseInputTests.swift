@@ -73,21 +73,40 @@ struct ProseInputTests {
 
     @Test func aNarrowToolbarLeavesTheDefaultDictateKeyToTheGearMenu() {
         // A 375 pt phone gives the toolbar 363 pt: eleven targets of 33 pt.
-        #expect(ToolbarKey.shown(ToolbarKey.defaults, width: 363) == ToolbarKey.defaults)
+        #expect(ToolbarKey.shown(ToolbarKey.defaults, width: 363, offersDictate: true) == ToolbarKey.defaults)
         // 320 pt (Display Zoom, Slide Over) gives 308 pt: 28 pt each with
         // Dictate, 30.8 pt without it.
-        let narrow = ToolbarKey.shown(ToolbarKey.defaults, width: 308)
+        let narrow = ToolbarKey.shown(ToolbarKey.defaults, width: 308, offersDictate: true)
         #expect(narrow == ToolbarKey.defaults.filter { $0 != .dictate })
         #expect(308 / Double(narrow.count + 1) >= ToolbarKey.minimumDefaultKeyWidth)
         // The width where the eleventh target first fits.
-        #expect(ToolbarKey.shown(ToolbarKey.defaults, width: 329.9).count == 9)
-        #expect(ToolbarKey.shown(ToolbarKey.defaults, width: 330).count == 10)
+        #expect(ToolbarKey.shown(ToolbarKey.defaults, width: 329.9, offersDictate: true).count == 9)
+        #expect(ToolbarKey.shown(ToolbarKey.defaults, width: 330, offersDictate: true).count == 10)
         // A row the person chose is shown as chosen, however narrow.
         let chosen: [ToolbarKey] = [.escape, .tab, .control, .option, .command, .deleteLine, .left, .right, .nextKeyboard, .dictate]
-        #expect(ToolbarKey.shown(chosen, width: 308) == chosen)
+        #expect(ToolbarKey.shown(chosen, width: 308, offersDictate: true) == chosen)
         // Never more than the toolbar holds.
-        #expect(ToolbarKey.shown(ToolbarKey.allCases, width: 1000).count == ToolbarKey.maximumCount)
-        #expect(ToolbarKey.shown([], width: 0).isEmpty)
+        #expect(ToolbarKey.shown(ToolbarKey.allCases, width: 1000, offersDictate: true).count == ToolbarKey.maximumCount)
+        #expect(ToolbarKey.shown([], width: 0, offersDictate: true).isEmpty)
+    }
+
+    @Test func aKeyboardWithoutFullAccessShowsNoDictateKeyInAnyRow() {
+        // Without Full Access the keyboard cannot record and may not be able
+        // to open the app, so the key is not drawn: not in the default row,
+        // however wide, and not in a row the person put it in.
+        let plain = ToolbarKey.defaults.filter { $0 != .dictate }
+        for width in [308.0, 363, 822, 1354] {
+            #expect(ToolbarKey.shown(ToolbarKey.defaults, width: width, offersDictate: false) == plain)
+        }
+        let chosen: [ToolbarKey] = [.escape, .tab, .dictate, .left, .right, .paste]
+        #expect(ToolbarKey.shown(chosen, width: 363, offersDictate: false) == [.escape, .tab, .left, .right, .paste])
+        #expect(ToolbarKey.shown(chosen, width: 363, offersDictate: true) == chosen)
+        // The stored choice is untouched, so the key returns with Full Access.
+        var settings = KeyboardSettings()
+        settings.toolbarKeys = chosen
+        _ = ToolbarKey.shown(settings.toolbarKeys, width: 363, offersDictate: false)
+        #expect(settings.toolbarKeys == chosen)
+        #expect(ToolbarKey.shown(ToolbarKey.allCases, width: 1000, offersDictate: false).count <= ToolbarKey.maximumCount)
     }
 
     @Test func toolbarGlobeIsOptionalAndSitsNextToSettings() throws {

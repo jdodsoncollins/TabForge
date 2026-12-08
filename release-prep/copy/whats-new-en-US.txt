@@ -2,8 +2,8 @@ TabForge 2.0 adds an Everyday keyboard style for messages and notes, with long-p
 
 For code: pull down on a letter to run a shortcut, hold the space bar still to move the cursor, use snippets with tab stops, and keep your own word list with programming terms built in. Lists import and export as .hexwords files. Emoji shortcodes and other experiments are under Labs, off until you turn them on.
 
-Dictate: with Full Access, the mic key records right in the keyboard, using on-device recognition. Without it, the key opens the TabForge app to record. Review the text, send it to the keyboard, and it is inserted when you go back.
+Dictate: allow Full Access and a mic key appears that records right in the keyboard, using on-device recognition. If recording there can't start, the key opens the TabForge app instead: review the text, send it to the keyboard, and it is inserted when you go back. Without Full Access the mic key is hidden, and the gear menu says why.
 
-Full Access is now optional, and the keyboard works without it. If you allow it, dictation inside the keyboard is on, and you can turn it off in the gear menu. Haptic feedback, a Paste key and saving words you add in the keyboard to the app each have their own switch, off until you turn them on. The keyboard still makes no network requests, and nothing you type leaves your device.
+Full Access is now an option, and everything else works without it. If you allow it, dictation inside the keyboard is on, and you can turn it off in the gear menu. Haptic feedback, a Paste key and saving words you add in the keyboard to the app each have their own switch, off until you turn them on. The keyboard still makes no network requests, and nothing you type leaves your device.
 
 The app has new screens for typing options, your words, pull-down shortcuts, Labs, Full Access and device checks.

@@ -539,6 +539,7 @@ struct KeyboardCompactLayoutTests {
         // The toolbar holds ten keys, so the globe takes the place of Dictate.
         preferences.settings.toolbarKeys = ToolbarKey.defaults.filter { $0 != .dictate } + [.nextKeyboard]
         let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
+        keyboard.hasFullAccess = true
         var switches = 0
         var forwarded = 0
         keyboard.onNextKeyboard = { switches += 1 }
@@ -566,8 +567,8 @@ struct KeyboardCompactLayoutTests {
         let status = try #require(toolbar.subviews.first { $0.accessibilityIdentifier == "keyboard.status" })
         #expect(status.isHidden)
 
-        // Next keyboard is also the gear menu's first item, and Dictate,
-        // which this toolbar has no button for, follows it.
+        // Next keyboard is also the gear menu's first item, and with Full
+        // Access Dictate, which this toolbar has no button for, follows it.
         let gear = try #require(controls.last)
         let first = try #require(gear.menu?.children.first as? UIMenu)
         #expect(first.options.contains(.displayInline))
@@ -579,6 +580,8 @@ struct KeyboardCompactLayoutTests {
         let (preferences, suite) = try store()
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
+        // Dictate is offered only with Full Access.
+        keyboard.hasFullAccess = true
         var dictations = 0
         keyboard.onDictate = { dictations += 1 }
         layout(keyboard, in: CGSize(width: width, height: 900))
@@ -624,9 +627,10 @@ struct KeyboardCompactLayoutTests {
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         preferences.settings.style = .everyday
         let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
+        keyboard.hasFullAccess = true
         layout(keyboard, in: CGSize(width: 402, height: 874))
-        // Everyday has no toolbar: its bar has the Dictate button, so its
-        // gear menu does not repeat it either.
+        // Everyday has no toolbar: with Full Access its bar has the Dictate
+        // button, so its gear menu does not repeat it either.
         let bar = try #require(keyboard.subviews.compactMap { $0 as? SuggestionBar }.first)
         #expect(!bar.isHidden && !bar.dictateButton.isHidden && !bar.menuButton.isHidden)
         #expect(try #require(bar.menuButton.menu?.children.first as? UIMenu).children.map(\.title) == ["Next keyboard"])
@@ -646,6 +650,76 @@ struct KeyboardCompactLayoutTests {
         #expect(dictations == 0)
         let status = try #require(toolbar.subviews.first { $0.accessibilityIdentifier == "keyboard.status" } as? UILabel)
         #expect(!status.isHidden && status.text?.contains("Voice in the playground") == true)
+        #expect(status.text?.contains("Full Access") == true)
+    }
+
+    @Test(arguments: [KeyboardStyle.code, .everyday])
+    func withoutFullAccessNothingOffersDictateAndTheGearMenuEndsWithTheReason(_ style: KeyboardStyle) throws {
+        let (preferences, suite) = try store()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        preferences.settings.style = style
+        // Even a row the person put Dictate in.
+        preferences.settings.toolbarKeys = [.escape, .tab, .dictate, .left, .right]
+        let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
+        var dictations = 0
+        keyboard.onDictate = { dictations += 1 }
+        let host = CGSize(width: 402, height: 874)
+        layout(keyboard, in: host)
+        let toolbar = try #require(keyboard.subviews.first { $0.accessibilityIdentifier == "keyboard.toolbar" })
+        let bar = try #require(keyboard.subviews.compactMap { $0 as? SuggestionBar }.first)
+        let gear = try #require(toolbar.subviews.first { $0.accessibilityIdentifier == "keyboard.quickSettings" } as? UIButton)
+        func dictateButtons() -> [UIButton] {
+            let inToolbar = toolbar.isHidden ? [] : toolbar.subviews.compactMap { $0 as? UIButton }
+                .filter { $0.accessibilityIdentifier == "keyboard.toolbar.dictate" && !$0.isHidden }
+            return inToolbar + (bar.isHidden || bar.dictateButton.isHidden ? [] : [bar.dictateButton])
+        }
+        func quick() throws -> [String] { try #require(gear.menu?.children.first as? UIMenu).children.map(\.title) }
+        func ending() throws -> [UIAction] { try #require(gear.menu?.children.last as? UIMenu).children.compactMap { $0 as? UIAction } }
+        func shortcuts() throws -> [String] {
+            (try button("m", in: keyboard).accessibilityCustomActions ?? []).map(\.name).filter { $0.hasPrefix("Shortcut: ") }
+        }
+        func status() throws -> UILabel {
+            try #require(([keyboard] + keyboard.subviews + toolbar.subviews).first { $0.accessibilityIdentifier == "keyboard.status" } as? UILabel)
+        }
+
+        // Full Access is off: no key, no button in the bar, no menu entry and
+        // no pull-down shortcut, so nothing is left that could do nothing.
+        #expect(dictateButtons().isEmpty)
+        #expect(try quick() == ["Next keyboard"])
+        #expect(try shortcuts().isEmpty)
+        // The end of the list says why, and a tap says how to turn it on.
+        let note = try #require(try ending().first)
+        #expect(try ending().count == 1 && note.title == "Dictate needs Full Access")
+        #expect(note.subtitle?.contains("hidden while Full Access is off") == true)
+        let trigger = UIButton()
+        trigger.addAction(note, for: .primaryActionTriggered)
+        trigger.sendActions(for: .primaryActionTriggered)
+        #expect(try !status().isHidden && status().text?.contains("Allow Full Access") == true)
+        // A shortcut that still reached Dictate would get the same answer.
+        try status().isHidden = true
+        keyboard.startDictation()
+        #expect(dictations == 0)
+        #expect(try !status().isHidden && status().text?.contains("Allow Full Access") == true)
+        // The stored row is untouched.
+        #expect(preferences.settings.toolbarKeys == [.escape, .tab, .dictate, .left, .right])
+
+        // Allowing Full Access brings all of it back and drops the note.
+        keyboard.hasFullAccess = true
+        layout(keyboard, in: host)
+        #expect(dictateButtons().count == 1)
+        #expect(try quick() == ["Next keyboard"])
+        #expect(try shortcuts() == ["Shortcut: Dictate"])
+        #expect(try !ending().contains { $0.title == "Dictate needs Full Access" })
+        let dictate = try #require(dictateButtons().first)
+        dictate.sendActions(for: .touchDown); dictate.sendActions(for: .touchUpInside)
+        #expect(dictations == 1)
+
+        // Turning it off again hides it again.
+        keyboard.hasFullAccess = false
+        layout(keyboard, in: host)
+        #expect(dictateButtons().isEmpty)
+        #expect(try shortcuts().isEmpty)
+        #expect(try ending().map(\.title) == ["Dictate needs Full Access"])
     }
 
     @Test func crowdedBottomRowsKeepTargetsWideAndMessagesLeaveLettersVisible() throws {

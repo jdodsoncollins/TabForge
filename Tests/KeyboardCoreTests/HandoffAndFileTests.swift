@@ -166,9 +166,19 @@ struct DiagnosticsTests {
         #expect(!MemoryBudget.allows(.emoji, reading: tight) && !MemoryBudget.allows(.swipe, reading: tight))
         let small = MemoryReading(available: 60 << 20, footprint: 20 << 20, physicalMemory: 2 << 30)
         #expect(MemoryBudget.allows(.wordPairs, reading: small) && !MemoryBudget.allows(.swipe, reading: small) && !MemoryBudget.allows(.dictation, reading: small))
+        // A device under a feature's RAM floor can never run it, which the
+        // keyboard says in words. A busy moment on a large device is different.
+        #expect(MemoryBudget.deviceIsTooSmall(for: .dictation, reading: small) && MemoryBudget.deviceIsTooSmall(for: .swipe, reading: small))
+        #expect(!MemoryBudget.deviceIsTooSmall(for: .wordPairs, reading: small))
+        let fourGigabytes = MemoryReading(available: 60 << 20, footprint: 20 << 20, physicalMemory: 4 << 30)
+        #expect(MemoryBudget.deviceIsTooSmall(for: .dictation, reading: fourGigabytes) && !MemoryBudget.deviceIsTooSmall(for: .swipe, reading: fourGigabytes))
+        #expect(!MemoryBudget.allows(.dictation, reading: tight) && !MemoryBudget.deviceIsTooSmall(for: .dictation, reading: tight))
+        #expect(!MemoryBudget.deviceIsTooSmall(for: .dictation, reading: reading))
         let unknown = MemoryReading(available: nil, footprint: nil, physicalMemory: 0)
         #expect(unknown.measuredLimit == nil && unknown.summary == "Memory: not reported")
         #expect(MemoryBudget.allows(.wordPairs, reading: unknown) && !MemoryBudget.allows(.dictation, reading: unknown))
+        // An unknown device size is not called too small.
+        #expect(!MemoryBudget.deviceIsTooSmall(for: .dictation, reading: unknown))
         let footprintOnly = MemoryReading(available: 0, footprint: 44 << 20, physicalMemory: 0)
         #expect(footprintOnly.headroom == 4 << 20 && !MemoryBudget.allows(.wordList, reading: footprintOnly))
         #expect(footprintOnly.tier == .minimal && reading.tier == .full)

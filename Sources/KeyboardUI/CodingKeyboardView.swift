@@ -118,10 +118,27 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     private let cancelledSnippetReleases = NSHashTable<UIButton>.weakObjects()
     var isEditingSnippet: Bool { snippetDraft != nil }
     var onSnippetEditingChanged: ((Bool) -> Void)?
-    var isPreview = false { didSet { if oldValue != isPreview { updateMenus() } } }
-    /// Whether the person granted Full Access. TabForge does not request it,
-    /// so this stays false in shipping builds.
-    var hasFullAccess = false { didSet { if oldValue != hasFullAccess { updateMenus() } } }
+    var isPreview = false { didSet { if oldValue != isPreview { hostChanged(offeredDictate: oldValue || hasFullAccess) } } }
+    /// Whether the person granted Full Access, which TabForge requests as an
+    /// option. Off until they allow it in Settings.
+    var hasFullAccess = false { didSet { if oldValue != hasFullAccess { hostChanged(offeredDictate: isPreview || oldValue) } } }
+    /// The menus name the host and its Full Access, and whether Dictate is
+    /// offered follows from them.
+    private func hostChanged(offeredDictate: Bool) {
+        updateMenus()
+        guard offeredDictate != offersDictate else { return }
+        // The Dictate shortcut is among a letter key's VoiceOver actions, and
+        // the toolbar and the bar show or drop their Dictate buttons.
+        rebuild(); setNeedsLayout()
+    }
+    /// Whether Dictate is offered at all: its toolbar key, its button in the
+    /// Everyday bar, its gear menu entry and its pull-down shortcut. In another
+    /// app that takes Full Access. Without it the keyboard cannot record, and
+    /// iOS may refuse to open the app without saying so, which would leave a
+    /// key that does nothing; the end of the gear menu says so instead. The
+    /// Playground keeps its key, which explains where dictation starts.
+    var offersDictate: Bool { isPreview || hasFullAccess }
+    static let dictateNeedsFullAccess = "Dictate needs Full Access: Settings, General, Keyboard, Keyboards, TabForge, Allow Full Access."
     /// Previews run as app code; the extension needs Full Access, and the
     /// person's opt-in, for each feature in `FullAccessFeature`.
     private var capabilities: KeyboardCapabilities {
@@ -179,6 +196,20 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         !isPreview && capabilities.allows(.dictation, in: preferences.settings)
             && MemoryBudget.allows(.dictation, reading: MemoryProbe.reading())
     }
+    /// Why Dictate is about to open the app although recording in the
+    /// keyboard is switched on: memory. Nil when memory is not the reason.
+    var dictationMemoryRefusal: String? {
+        guard !isPreview, capabilities.allows(.dictation, in: preferences.settings) else { return nil }
+        return Self.dictationMemoryRefusal(reading: MemoryProbe.reading())
+    }
+    /// The words for a memory reading that keeps dictation out of the
+    /// keyboard, or nil when the reading allows it.
+    static func dictationMemoryRefusal(reading: MemoryReading) -> String? {
+        guard !MemoryBudget.allows(.dictation, reading: reading) else { return nil }
+        return MemoryBudget.deviceIsTooSmall(for: .dictation, reading: reading)
+            ? dictationTooSmallDevice : "Too little free memory to record in the keyboard right now."
+    }
+    static let dictationTooSmallDevice = "This device has too little memory to record in the keyboard."
     /// Places dictated text at the cursor.
     func insertDictated(_ text: String) {
         guard !isEditingSnippet, !text.isEmpty else { return }
@@ -829,7 +860,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         if case .text(let value) = action, !utility, value.count == 1, !isEditingSnippet {
             // The pull-down shortcut, for people who do not use the gesture.
             let letter = value.lowercased()
-            let gesture = KeyGestureMap.action(for: letter, settings: engine.settings)
+            let gesture = gestureAction(for: letter, settings: engine.settings)
             if let label = KeyGestureMap.label(for: gesture, letter: letter) {
                 key.accessibilityCustomActions = (key.accessibilityCustomActions ?? []) + [
                     UIAccessibilityCustomAction(name: "Shortcut: " + label) { [weak self] _ in
@@ -1421,16 +1452,17 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         dictationStrip.isHidden = !dictating
         if showsBar {
             suggestionBar.frame = usableSegments(in: chromeRect).max(by: { $0.width < $1.width }) ?? chromeRect
-            // Without the toolbar, the bar carries the gear and the Dictate key.
+            // Without the toolbar, the bar carries the gear and, with Full
+            // Access, the Dictate key.
             suggestionBar.menuButton.isHidden = toolbarShown
-            suggestionBar.dictateButton.isHidden = toolbarShown || isPreview
+            suggestionBar.dictateButton.isHidden = toolbarShown || isPreview || !hasFullAccess
             suggestionBar.setNeedsLayout()
             dictationStrip.frame = suggestionBar.frame
         }
         toolbar.frame = CGRect(x: chromeRect.minX, y: contentTop + barHeight, width: chromeRect.width, height: 44)
         toolbar.isHidden = !toolbarShown
         if toolbarShown { arrangeToolbar() }
-        let dictateShown = toolbarShown ? extraToolbarButtons[.dictate]?.isHidden == false : showsBar && !isPreview
+        let dictateShown = toolbarShown ? extraToolbarButtons[.dictate]?.isHidden == false : showsBar && !isPreview && hasFullAccess
         if dictateShown != dictateButtonShown {
             dictateButtonShown = dictateShown
             updateMenus()
@@ -1525,9 +1557,11 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     private var toolbarControls: [UIButton] {
         // Desktop order by default: Escape at the leading edge, then modifiers,
         // with the arrows toward the trailing side, then Dictate and settings.
-        // A toolbar too narrow for the default row leaves Dictate to the gear.
+        // A toolbar too narrow for the default row leaves Dictate to the gear,
+        // and without Full Access no row shows it.
         let width = usableSegments(in: toolbar.frame).reduce(CGFloat.zero) { $0 + $1.width }
-        return ToolbarKey.shown(preferences.settings.toolbarKeys, width: Double(width)).compactMap(toolbarButton) + [gearButton]
+        return ToolbarKey.shown(preferences.settings.toolbarKeys, width: Double(width), offersDictate: offersDictate)
+            .compactMap(toolbarButton) + [gearButton]
     }
     /// Whether a Dictate button is on screen: in the toolbar, or in the
     /// suggestion bar where there is no toolbar. The gear menu offers Dictate
@@ -2052,9 +2086,16 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
               case .text(let text) = key.action, text.count == 1,
               keyPresses[ObjectIdentifier(key)]?.modifiers.isEmpty == true else { return }
         let letter = text.lowercased()
-        let action = KeyGestureMap.action(for: letter, settings: settings)
+        let action = gestureAction(for: letter, settings: settings)
         guard action != .off else { return }
         pull = PullGesture(key: ObjectIdentifier(key), action: action, letter: letter)
+    }
+
+    /// What pulling down on `letter` does here. The Dictate shortcut is left
+    /// out where Dictate is not offered, so the pull types the letter.
+    private func gestureAction(for letter: String, settings: KeyboardSettings) -> GestureAction {
+        let action = KeyGestureMap.action(for: letter, settings: settings)
+        return action == .command(.dictate) && !offersDictate ? .off : action
     }
 
     /// Arms the shortcut once the finger has moved clearly downward from where
@@ -2189,9 +2230,12 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     func startDictation() {
         guard !isEditingSnippet else { showStatus("Finish the snippet before dictating"); return }
         guard !isPreview, let onDictate else {
-            showStatus("Dictation starts from the keyboard in other apps. Here, use Voice in the playground.")
+            showStatus("Dictation starts from the keyboard in other apps, with Full Access. Here, use Voice in the playground.")
             return
         }
+        // Nothing on screen offers Dictate without Full Access. A shortcut
+        // that still reaches here gets the reason, never silence.
+        guard hasFullAccess else { showStatus(Self.dictateNeedsFullAccess, seconds: 5); return }
         engine.invalidateAutocorrection(); invalidateSwipeContext()
         onDictate()
     }
@@ -2548,7 +2592,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         }
         let access = hasFullAccess
             ? " Full Access is on; each feature that uses it has its own switch. Dictation inside the keyboard is on until you turn it off; the others are off until you turn them on."
-            : " Full Access is off, and nothing here needs it."
+            : " Full Access is off, so the Dictate key is hidden. Nothing else here needs it."
         return (preferences.readsFromApp
             ? "Saved in this keyboard, with changes from the TabForge app."
             : "Saved in this keyboard.") + access
@@ -2625,6 +2669,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 self.preferences.settings.toolbarKeys = keys; self.applySettings()
             }
             if full { action.subtitle = "Turn another key off first" }
+            else if key == .dictate && !offersDictate { action.subtitle = "Shown when Full Access is on" }
             return action
         } + [UIAction(title: "Restore default toolbar", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
             self?.preferences.settings.toolbarKeys = ToolbarKey.defaults; self?.applySettings()
@@ -2664,7 +2709,13 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                     self.preferences.settings.setWantsFullAccessFeature(feature, !wanted)
                     self.applySettings()
                 }
-                action.subtitle = hasFullAccess ? feature.access : "Needs Full Access, which is off."
+                // A device too small to record in the keyboard says so beside
+                // the switch, which otherwise looks on and does nothing.
+                let tooSmall = feature == .dictation && hasFullAccess
+                    && MemoryBudget.deviceIsTooSmall(for: .dictation, reading: MemoryProbe.reading())
+                action.subtitle = !hasFullAccess ? "Needs Full Access, which is off."
+                    : tooSmall ? CodingKeyboardView.dictationTooSmallDevice + " Dictate opens the TabForge app instead."
+                    : feature.access
                 return action
             }
             extras.append(UIMenu(title: "Full Access features · " + (hasFullAccess ? "on" : "off"), image: UIImage(systemName: "lock.open"), children: features + [
@@ -2768,6 +2819,15 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 UIAction(title: "Dismiss keyboard", image: UIImage(systemName: "keyboard.chevron.compact.down")) { [weak self] _ in self?.onDismiss?() }
             ])
         ]
+        if !offersDictate {
+            // Dictate is hidden without Full Access, so the end of the list
+            // says why, and how to turn it on.
+            let note = UIAction(title: "Dictate needs Full Access", image: UIImage(systemName: "mic.slash")) { [weak self] _ in
+                self?.showStatus(CodingKeyboardView.dictateNeedsFullAccess, seconds: 6)
+            }
+            note.subtitle = "The Dictate key is hidden while Full Access is off. Tap for how to turn it on."
+            items.append(UIMenu(options: .displayInline, children: [note]))
+        }
         quickSettingsItems = items
         updateCombinedMenu()
     }
@@ -2881,8 +2941,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         let nextKeyboard = UIAction(title: "Next keyboard", image: UIImage(systemName: "globe")) { [weak self] _ in self?.onNextKeyboard?() }
         var quick: [UIMenuElement] = [nextKeyboard]
         // Dictate has its own button in the toolbar or the bar. The menu
-        // offers it only where neither shows one.
-        if !isPreview && !dictateButtonShown {
+        // offers it only where neither shows one, and never without Full
+        // Access, where the end of the list explains instead.
+        if !isPreview && hasFullAccess && !dictateButtonShown {
             quick.append(UIAction(title: "Dictate", image: UIImage(systemName: "mic")) { [weak self] _ in self?.startDictation() })
         }
         let switching = UIMenu(options: .displayInline, children: quick)

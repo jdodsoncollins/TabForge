@@ -132,19 +132,21 @@ struct KeyboardThemeTests {
         #expect(keyboard.hitTest(CGPoint(x: q.frame.midX, y: keyboard.bounds.maxY + 1), with: nil) == nil)
     }
 
-    @Test(arguments: [320.0, 375, 390, 440, 550, 630, 768, 834, 1024, 1366])
-    func navigationToolbarFitsWithoutOverlapping(_ width: Double) throws {
+    @Test(arguments: [320.0, 375, 390, 440, 550, 630, 768, 834, 1024, 1366], [true, false])
+    func navigationToolbarFitsWithoutOverlapping(_ width: Double, _ fullAccess: Bool) throws {
         let (preferences, suite) = try store()
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
+        keyboard.hasFullAccess = fullAccess
         keyboard.frame = CGRect(x: 0, y: 0, width: width, height: keyboard.desiredHeight)
         keyboard.layoutIfNeeded()
         let toolbar = try #require(keyboard.subviews.first { $0.accessibilityIdentifier == "keyboard.toolbar" })
         let controls = toolbar.subviews.compactMap { $0 as? UIButton }.filter { !$0.isHidden }.sorted { $0.frame.minX < $1.frame.minX }
-        // Dictate closes the default row, beside the gear, wherever eleven
-        // targets stay at least 30 pt wide. On the narrowest phone it is left
-        // to the gear menu, so the other ten keep their width.
-        let hasDictate = width >= 342
+        // With Full Access, Dictate closes the default row, beside the gear,
+        // wherever eleven targets stay at least 30 pt wide. On the narrowest
+        // phone it is left to the gear menu, so the other ten keep their
+        // width. Without Full Access no width shows it.
+        let hasDictate = fullAccess && width >= 342
         #expect(controls.map(\.accessibilityIdentifier) == [
             "keyboard.escape", "keyboard.modifier.control", "keyboard.modifier.option", "keyboard.modifier.command",
             "keyboard.deleteLine", "keyboard.arrow.left", "keyboard.arrow.down", "keyboard.arrow.up", "keyboard.arrow.right"
@@ -161,9 +163,13 @@ struct KeyboardThemeTests {
         #expect(gear.menu?.children.contains { $0.title == "Code suggestions" } == true)
         #expect(gear.showsMenuAsPrimaryAction)
         #expect(!controls.contains { $0.accessibilityIdentifier == "keyboard.editingTools" })
-        // The gear menu offers Dictate only where the toolbar has no room for it.
+        // The gear menu offers Dictate only where the toolbar has no room for
+        // it, and never without Full Access: there the list ends by saying why.
         let first = try #require(gear.menu?.children.first as? UIMenu)
-        #expect(first.children.map(\.title) == (hasDictate ? ["Next keyboard"] : ["Next keyboard", "Dictate"]))
+        #expect(first.children.map(\.title) == (fullAccess && !hasDictate ? ["Next keyboard", "Dictate"] : ["Next keyboard"]))
+        let last = try #require(gear.menu?.children.last as? UIMenu)
+        #expect(last.options.contains(.displayInline))
+        #expect((last.children.map(\.title) == ["Dictate needs Full Access"]) == !fullAccess)
     }
 
     @Test func escapeCommitsOnceAndDoesNotLoseHeldModifiersOnRelease() throws {

@@ -1,1 +1,1 @@
-New in 2.0: an Everyday style with a suggestion bar, pull-down shortcuts and a Dictate key. Free and open source, and it works fully without Full Access.
+New in 2.0: an Everyday style with a suggestion bar, pull-down shortcuts, and a Dictate key if you allow Full Access. Free, open source and private.

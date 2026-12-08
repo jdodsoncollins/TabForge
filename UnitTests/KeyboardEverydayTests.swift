@@ -417,6 +417,26 @@ struct KeyboardEverydayTests {
         #expect(!keyboard.canDictateInKeyboard)
     }
 
+    @Test func aMemoryRefusalSaysWhetherItIsTheDeviceOrTheMoment() {
+        let fits = MemoryReading(available: 100 << 20, footprint: 30 << 20, physicalMemory: 8 << 30)
+        #expect(CodingKeyboardView.dictationMemoryRefusal(reading: fits) == nil)
+        // Under the RAM floor, more free memory would not help.
+        let small = MemoryReading(available: 100 << 20, footprint: 30 << 20, physicalMemory: 4 << 30)
+        #expect(CodingKeyboardView.dictationMemoryRefusal(reading: small) == CodingKeyboardView.dictationTooSmallDevice)
+        let busy = MemoryReading(available: 20 << 20, footprint: 60 << 20, physicalMemory: 8 << 30)
+        #expect(CodingKeyboardView.dictationMemoryRefusal(reading: busy)?.contains("right now") == true)
+        // There is nothing to explain where recording in the keyboard is not
+        // switched on: without Full Access, with its switch off, in a preview.
+        let (keyboard, store, _) = make()
+        #expect(keyboard.dictationMemoryRefusal == nil)
+        keyboard.hasFullAccess = true
+        store.settings.setWantsFullAccessFeature(.dictation, false)
+        #expect(keyboard.dictationMemoryRefusal == nil)
+        store.settings.setWantsFullAccessFeature(.dictation, true)
+        keyboard.isPreview = true
+        #expect(keyboard.dictationMemoryRefusal == nil)
+    }
+
     @Test func dictatedTextIsHandedOverOnceAndExpires() throws {
         let url = URL.temporaryDirectory.appending(path: "handoff-\(UUID().uuidString).json", directoryHint: .notDirectory)
         defer { try? FileManager.default.removeItem(at: url) }

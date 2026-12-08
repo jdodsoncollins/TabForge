@@ -86,8 +86,9 @@ public enum ToolbarKey: String, CaseIterable, Sendable {
     case escape, tab, control, option, command, deleteLine, pipe, tilde, backtick, backslash, dollar, left, down, up, right
     /// A globe that switches keyboards, for hosts where iOS's own is hard to find.
     case nextKeyboard
-    /// Dictates: in the keyboard with Full Access, otherwise by opening
-    /// TabForge and inserting the text on return.
+    /// Dictates. Offered only with Full Access: it records in the keyboard,
+    /// or opens TabForge and inserts the text on return when recording there
+    /// cannot start.
     case dictate
     /// Pastes the clipboard. iOS allows this in a keyboard only with Full Access.
     case paste
@@ -102,9 +103,11 @@ public enum ToolbarKey: String, CaseIterable, Sendable {
     /// menu; a row the person chose is shown as chosen.
     public static let minimumDefaultKeyWidth = 30.0
     /// The keys a toolbar `width` points wide shows for `chosen`, which is
-    /// drawn with the gear after it.
-    public static func shown(_ chosen: [Self], width: Double) -> [Self] {
+    /// drawn with the gear after it. Where Dictate is not offered (a keyboard
+    /// without Full Access), no row shows its key, chosen or default.
+    public static func shown(_ chosen: [Self], width: Double, offersDictate: Bool) -> [Self] {
         let keys = Array(chosen.prefix(maximumCount))
+        guard offersDictate else { return keys.filter { $0 != .dictate } }
         guard keys == defaults, width / Double(keys.count + 1) < minimumDefaultKeyWidth else { return keys }
         return keys.filter { $0 != .dictate }
     }

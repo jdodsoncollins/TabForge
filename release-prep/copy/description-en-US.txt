@@ -13,7 +13,7 @@ Everyday typing and the suggestion bar
 The Everyday style follows Apple's familiar rows, with long-press accents and an optional number row. Its suggestion bar, which you can also add to the Code style, offers completions and next words that take the previous word into account, takes back a correction in one tap, and answers arithmetic as you type, in decimal, hex and binary. Hold the space bar still to use it as a trackpad. Add words to your own list from the bar. A starter list of programming terms is built in, and lists can be imported and exported as .hexwords files.
 
 Dictation
-With Full Access, the Dictate key records right in the keyboard. Without it, the key opens the TabForge app to record, and the text you send is inserted when you return. Either way it needs microphone and Speech permission, given in the app, and on-device English recognition, with no cloud fallback. If the keyboard can't open TabForge, the key says so.
+The Dictate key appears when you allow Full Access, which iOS requires before a keyboard can record. It records right in the keyboard. If that can't start, it opens the TabForge app to record, and the text you send is inserted when you return. It needs microphone and Speech permission, given in the app, and on-device English recognition, with no cloud fallback.
 
 Layouts and profiles
 Compact landscape layouts leave more room for your app, and larger iPad and supported Duo layouts show more controls. Choose key size and height, follow iOS light and dark appearance, or pick a code palette. Use Code editor for pairing and indentation, Terminal · ANSI for supported control text, or Remote desktop for literal input. A keyboard extension inserts text; it cannot send hardware key events.
@@ -25,7 +25,7 @@ The companion app
 Edit text in a playground with syntax highlighting, line numbers and undo; it does not run code. The app's screens set up the installed keyboard: style, typing options, your words, pull-down shortcuts, themes, snippets and Labs. Voice to code turns spoken punctuation into code you review before inserting.
 
 Full Access is optional
-The keyboard works without Full Access. If you allow it, Dictate records in the keyboard until you turn that off. Haptic feedback, a Paste key and saving added words to the app each have a switch, off until you turn it on. The keyboard makes no network requests either way.
+Everything else works without Full Access. If you allow it, the Dictate key appears and records in the keyboard until you turn that off. Haptic feedback, a Paste key and saving added words to the app each have a switch, off until you turn it on. The keyboard makes no network requests either way.
 
 Open source and private
 TabForge is MIT licensed. The keyboard does not log or transmit keystrokes, and there are no ads, analytics or accounts. Settings, snippets and word lists stay on your device. Apps you type into, Apple system services and destinations you share to have their own data practices.

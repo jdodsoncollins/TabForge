@@ -34,7 +34,7 @@ public enum FullAccessFeature: String, CaseIterable, Sendable {
         case .haptics: "iOS lets a keyboard vibrate only with Full Access. Key click sounds work without it."
         case .pasteKey: "Reads the clipboard only at the moment you press Paste, and inserts its text. Nothing is kept."
         case .saveWords: "Words you add from the suggestion bar are written to the file TabForge shares with its app, so they appear in the app’s list. Without this they stay in the keyboard."
-        case .dictation: "On when Full Access is on. The Dictate key records right in the keyboard with on-device recognition and shows a live line while it listens. Turn it off to have Dictate open the TabForge app instead."
+        case .dictation: "On when Full Access is on, which is also when the Dictate key appears. It records right in the keyboard with on-device recognition and shows a live line while it listens. Turn it off to have Dictate open the TabForge app instead."
         }
     }
 

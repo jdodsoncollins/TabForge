@@ -536,7 +536,8 @@ struct KeyboardCompactLayoutTests {
     @Test func globeSwitchesOnceEvenWithAPendingModifier() throws {
         let (preferences, suite) = try store()
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        preferences.settings.toolbarKeys = ToolbarKey.defaults + [.nextKeyboard]
+        // The toolbar holds ten keys, so the globe takes the place of Dictate.
+        preferences.settings.toolbarKeys = ToolbarKey.defaults.filter { $0 != .dictate } + [.nextKeyboard]
         let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
         var switches = 0
         var forwarded = 0
@@ -565,11 +566,86 @@ struct KeyboardCompactLayoutTests {
         let status = try #require(toolbar.subviews.first { $0.accessibilityIdentifier == "keyboard.status" })
         #expect(status.isHidden)
 
-        // Next keyboard is also the gear menu's first item.
+        // Next keyboard is also the gear menu's first item, and Dictate,
+        // which this toolbar has no button for, follows it.
         let gear = try #require(controls.last)
         let first = try #require(gear.menu?.children.first as? UIMenu)
         #expect(first.options.contains(.displayInline))
-        #expect((first.children.first as? UIAction)?.title == "Next keyboard")
+        #expect(first.children.map(\.title) == ["Next keyboard", "Dictate"])
+    }
+
+    @Test(arguments: [375.0, 402, 466, 834])
+    func dictateIsOneTapAwayInTheToolbarAndLeavesTheGearMenu(_ width: Double) throws {
+        let (preferences, suite) = try store()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
+        var dictations = 0
+        keyboard.onDictate = { dictations += 1 }
+        layout(keyboard, in: CGSize(width: width, height: 900))
+        let toolbar = try #require(keyboard.subviews.first { $0.accessibilityIdentifier == "keyboard.toolbar" })
+        func controls() -> [UIButton] {
+            toolbar.subviews.compactMap { $0 as? UIButton }.filter { !$0.isHidden }.sorted { $0.frame.minX < $1.frame.minX }
+        }
+        func quick() throws -> [String] {
+            let gear = try #require(controls().last)
+            return try #require(gear.menu?.children.first as? UIMenu).children.map(\.title)
+        }
+        // By default Dictate is the last key, beside the gear.
+        #expect(controls().suffix(2).map(\.accessibilityIdentifier) == ["keyboard.toolbar.dictate", "keyboard.quickSettings"])
+        let dictate = try #require(controls().first { $0.accessibilityIdentifier == "keyboard.toolbar.dictate" })
+        #expect(dictate.accessibilityLabel == "Dictate" && dictate.accessibilityTraits.contains(.keyboardKey))
+        #expect(dictate.frame.width >= 30 && dictate.frame.height == 44)
+        // A latched modifier is not spent on it, and one tap starts dictation.
+        let control = try #require(controls().first { $0.accessibilityIdentifier == "keyboard.modifier.control" })
+        control.sendActions(for: .touchDown); control.sendActions(for: .touchUpInside)
+        dictate.sendActions(for: .touchDown); dictate.sendActions(for: .touchUpInside)
+        #expect(dictations == 1 && control.isSelected)
+        // A touch that leaves the key starts nothing.
+        dictate.sendActions(for: .touchDown); dictate.sendActions(for: .touchUpOutside)
+        #expect(dictations == 1)
+        // With the button in view, the gear menu does not repeat it.
+        #expect(try quick() == ["Next keyboard"])
+        // Turned off in Toolbar keys, it returns to the gear menu.
+        preferences.settings.toolbarKeys = ToolbarKey.defaults.filter { $0 != .dictate }
+        keyboard.applySettings()
+        layout(keyboard, in: CGSize(width: width, height: 900))
+        #expect(!controls().contains { $0.accessibilityIdentifier == "keyboard.toolbar.dictate" })
+        #expect(try quick() == ["Next keyboard", "Dictate"])
+        // Restoring the default toolbar brings the button back.
+        preferences.settings.toolbarKeys = ToolbarKey.defaults
+        keyboard.applySettings()
+        layout(keyboard, in: CGSize(width: width, height: 900))
+        #expect(controls().suffix(2).map(\.accessibilityIdentifier) == ["keyboard.toolbar.dictate", "keyboard.quickSettings"])
+        #expect(try quick() == ["Next keyboard"])
+    }
+
+    @Test func theEverydayBarKeepsItsDictateButtonAndThePlaygroundExplainsTheToolbarOne() throws {
+        let (preferences, suite) = try store()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        preferences.settings.style = .everyday
+        let keyboard = CodingKeyboardView(document: MemoryDocument(), preferences: preferences)
+        layout(keyboard, in: CGSize(width: 402, height: 874))
+        // Everyday has no toolbar: its bar has the Dictate button, so its
+        // gear menu does not repeat it either.
+        let bar = try #require(keyboard.subviews.compactMap { $0 as? SuggestionBar }.first)
+        #expect(!bar.isHidden && !bar.dictateButton.isHidden && !bar.menuButton.isHidden)
+        #expect(try #require(bar.menuButton.menu?.children.first as? UIMenu).children.map(\.title) == ["Next keyboard"])
+        // The Playground cannot dictate into itself. Its toolbar still shows
+        // the key, so the row looks like the keyboard's, and says where to go.
+        let (other, otherSuite) = try store()
+        defer { UserDefaults.standard.removePersistentDomain(forName: otherSuite) }
+        let preview = CodingKeyboardView(document: MemoryDocument(), preferences: other)
+        preview.isPreview = true
+        var dictations = 0
+        preview.onDictate = { dictations += 1 }
+        layout(preview, in: CGSize(width: 402, height: 874))
+        let toolbar = try #require(preview.subviews.first { $0.accessibilityIdentifier == "keyboard.toolbar" })
+        let dictate = try #require(toolbar.subviews.first { $0.accessibilityIdentifier == "keyboard.toolbar.dictate" } as? UIButton)
+        #expect(!dictate.isHidden)
+        dictate.sendActions(for: .touchDown); dictate.sendActions(for: .touchUpInside)
+        #expect(dictations == 0)
+        let status = try #require(toolbar.subviews.first { $0.accessibilityIdentifier == "keyboard.status" } as? UILabel)
+        #expect(!status.isHidden && status.text?.contains("Voice in the playground") == true)
     }
 
     @Test func crowdedBottomRowsKeepTargetsWideAndMessagesLeaveLettersVisible() throws {

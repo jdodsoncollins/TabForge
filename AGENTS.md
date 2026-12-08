@@ -45,7 +45,7 @@ Input and layout changes need coverage across a narrow phone, landscape phone, i
 - Respect UTF-16 offsets for UIKit selection and movement, and composed-character boundaries for user-facing character operations. Test emoji and combining marks when touching these paths.
 - Preserve release-inside/cancellation behavior, overlapping presses, rollover (a held character key is typed when the next key goes down, and its own release then types nothing), modifier snapshots, and deferred grid rebuilds while keys are held. Do not turn typing into an exclusive-touch interaction.
 - Keep Code editor, Terminal, and Remote desktop behavior explicit. Text insertion is not hardware-key injection. Do not silently send unsupported shortcuts as ordinary characters.
-- Leave autocorrection and swipe opt-in. Respect host field traits and profile restrictions. Keep immediate correction rejection safe across cursor changes and host callbacks. The suggestion bar's preview must come from the same code path as the correction, so the two cannot disagree, a preview must never learn from or act on the word, and it must not be worked out between two key presses.
+- Leave autocorrection and swipe opt-in. Respect host field traits and profile restrictions. Keep immediate correction rejection safe across cursor changes and host callbacks. The preview of a correction, on the suggestion bar and on the space bar, must come from the same code path as the correction, so the two cannot disagree, a preview must never learn from or act on the word, and it must not be worked out between two key presses.
 
 ## Privacy and dependencies
 

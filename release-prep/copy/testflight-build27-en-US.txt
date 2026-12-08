@@ -1,0 +1,11 @@
+Build 27 puts Dictate in the top row and shows what autocorrect is about to do.
+
+Dictate: in the Code style, the microphone is now the last key of the top row, beside the gear. Before, it was inside the gear menu. One tap starts it. If you have arranged your own toolbar keys, your row stays as you set it: turn Dictate on in the gear menu under Layout & keys, Toolbar keys. The row holds ten keys, so turn one off first. On the narrowest screens the default row has no room for it, and Dictate stays in the gear menu there.
+
+Autocorrect: when Space is about to change the word you are typing, the space bar now says so first: it gets an outline and shows an arrow and the new word in the accent color. It appears a moment after you stop typing, in both styles, with or without the suggestion bar. Before, only the suggestion bar showed it, so the Code style gave no warning. If you press Space before it appears, the word is corrected as before, and Delete straight after brings back what you typed. Autocorrect stays off until you turn on "Autocorrect prose" under Editing preferences in the gear menu.
+
+Please try both in the apps you use every day, and tell me whether the top row still feels comfortable to hit with one more key in it.
+
+Everything else is as in build 26, which fixed the freeze when opening the keyboard in the TabForge app's Playground on a closed Duo.
+
+Not yet proven on real devices: how the eleven top-row targets feel under a thumb, and how quickly the space bar shows a correction on a phone.

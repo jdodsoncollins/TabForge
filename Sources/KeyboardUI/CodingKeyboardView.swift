@@ -38,6 +38,9 @@ private final class KeyButton: UIButton {
     private(set) var touchDownPoint: CGPoint?
     let legend = UILabel()
     let hint = UILabel()
+    /// Room kept between the legend and the key's sides. A key that can show
+    /// a word, like the space bar, keeps more, so the word never runs edge to edge.
+    var legendInset: CGFloat = 1 { didSet { if oldValue != legendInset { setNeedsLayout() } } }
     var baseColor: UIColor
     var highlightColor: UIColor
     override var isHighlighted: Bool { didSet { backgroundColor = isHighlighted ? highlightColor : baseColor } }
@@ -97,7 +100,7 @@ private final class KeyButton: UIButton {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        legend.frame = bounds.insetBy(dx: 1, dy: 2)
+        legend.frame = bounds.insetBy(dx: legendInset, dy: 2)
         hint.frame = CGRect(x: 2, y: 2, width: bounds.width - 6, height: 12)
     }
 }
@@ -302,6 +305,12 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     /// which must never sit between two key presses. Zero asks at once.
     var correctionPreviewDelay: Duration = .milliseconds(150)
     private var previewTask: Task<Void, Never>?
+    /// The word Space is about to put in place of the one being typed, shown
+    /// on the space bar itself, so it is seen in every style and height,
+    /// with or without the suggestion bar.
+    private(set) var spacePreview: String?
+    /// The space bar's own legend, put back when there is nothing to preview.
+    private var spaceLegend: String?
     private var needsKeyRebuild = false
     private var shiftHeld = false
     private var shiftUsed = false
@@ -601,6 +610,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
             view.swipeLayer.strokeColor = view.palette.accent.resolvedColor(with: view.traitCollection).cgColor
             view.updateKeyFonts()
             view.updateModifierButtons()
+            view.showSpacePreview()
             if let draft = view.snippetDraft {
                 view.snippetPanel?.update(draft); view.setNeedsLayout()
                 view.onHeightChange?(view.desiredHeight)
@@ -1296,6 +1306,10 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         let space = makeKey("space", .space, weight: isCompactHeight || layout == .compact ? 3.5 : 6)
         // Like the system keyboard, only phone-sized layouts label the space bar.
         if palette.matchesSystem && !isCompactHeight && layout.hasFullSymbolRow { space.legend.text = nil }
+        spaceLegend = space.legend.text
+        space.legendInset = 6
+        // A long correction may shrink further here before it is cut short.
+        space.legend.minimumScaleFactor = 0.45
         bottom.append(space)
         if !isCompactHeight || everyday { bottom.append(makeKey(".", .text("."))) }
         // On the narrowest wide layout the globe would squeeze five keys to
@@ -1323,6 +1337,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         updateLetterLegends()
         updateKeyFonts()
         updateModifierButtons()
+        showSpacePreview()
         for key in rows.flatMap({ $0 }) where key.action == .line {
             key.isEnabled = preferences.settings.compatibility != .remoteDesktop
             key.accessibilityLabel = preferences.settings.compatibility == .terminal ? "Send Ctrl-U" : "Delete line"
@@ -1415,6 +1430,11 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         toolbar.frame = CGRect(x: chromeRect.minX, y: contentTop + barHeight, width: chromeRect.width, height: 44)
         toolbar.isHidden = !toolbarShown
         if toolbarShown { arrangeToolbar() }
+        let dictateShown = toolbarShown ? extraToolbarButtons[.dictate]?.isHidden == false : showsBar && !isPreview
+        if dictateShown != dictateButtonShown {
+            dictateButtonShown = dictateShown
+            updateMenus()
+        }
         if !toolbarShown && statusLabel.superview !== self { addSubview(statusLabel) }
         if toolbarShown && statusLabel.superview !== toolbar { toolbar.addSubview(statusLabel) }
         if !toolbarShown && !isCompactHeight { statusLabel.frame = suggestionBar.frame }
@@ -1504,9 +1524,15 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
 
     private var toolbarControls: [UIButton] {
         // Desktop order by default: Escape at the leading edge, then modifiers,
-        // with the arrows toward the trailing side and settings last.
-        preferences.settings.toolbarKeys.prefix(ToolbarKey.maximumCount).compactMap(toolbarButton) + [gearButton]
+        // with the arrows toward the trailing side, then Dictate and settings.
+        // A toolbar too narrow for the default row leaves Dictate to the gear.
+        let width = usableSegments(in: toolbar.frame).reduce(CGFloat.zero) { $0 + $1.width }
+        return ToolbarKey.shown(preferences.settings.toolbarKeys, width: Double(width)).compactMap(toolbarButton) + [gearButton]
     }
+    /// Whether a Dictate button is on screen: in the toolbar, or in the
+    /// suggestion bar where there is no toolbar. The gear menu offers Dictate
+    /// only when none is.
+    private var dictateButtonShown = false
     private var allToolbarButtons: [UIButton] {
         navigationButtons + modifierButtons.map(\.0) + [deleteLineButton, escapeButton, gearButton] + Array(extraToolbarButtons.values)
     }
@@ -1812,12 +1838,22 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     }
 
     func refreshContext() {
-        if let draft = snippetDraft { snippetPanel?.update(draft); return }
+        if let draft = snippetDraft {
+            if spacePreview != nil { spacePreview = nil; showSpacePreview() }
+            snippetPanel?.update(draft); return
+        }
         if engine.document.returnKeyLabel != displayedReturnLabel { rebuild() } else { updateReturnKeyFill() }
         if preferences.settings.autocorrectProse { engine.validateAutocorrectionContext() }
         engine.validateSnippetSession()
         let completions = engine.completions
-        updateBar(completions: completions)
+        // The text may have changed: a preview still waiting is for old text.
+        previewTask?.cancel(); previewTask = nil
+        let pending = dictationPhase == nil ? pendingCorrectionWhenReady() : nil
+        updateBar(completions: completions, pending: pending)
+        if pending?.corrected != spacePreview {
+            spacePreview = pending?.corrected
+            showSpacePreview()
+        }
         applyTouchBias()
         // Without the bar, suggestions remain available in the shared tools
         // and settings menu.
@@ -1830,9 +1866,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// Chooses what the suggestion bar offers for the text at the cursor.
-    private func updateBar(completions: [String]) {
-        // The text may have changed: a preview still waiting is for old text.
-        previewTask?.cancel(); previewTask = nil
+    private func updateBar(completions: [String], pending: (original: String, corrected: String)?) {
         guard wantsBar else {
             if !barEntries.isEmpty { barEntries = []; suggestionBar.show([]) }
             return
@@ -1861,7 +1895,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
                 if let correction = engine.revertibleCorrection {
                     entries.append(.revert(original: correction.original))
                     entries += completions.map(BarEntry.completion)
-                } else if let pending = pendingCorrectionWhenReady() {
+                } else if let pending {
                     // Space is about to change this word: say to what, with the
                     // word as typed beside it, before it happens.
                     entries = [.keepTyped(pending.original), .correction(pending.corrected)]
@@ -1878,9 +1912,33 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         suggestionBar.show(entries.map(barItem))
     }
 
+    /// Writes on the space bar what pressing it will change the word being
+    /// typed to, or puts its own legend back. The bar can be hidden (the Code
+    /// style's default, and every short keyboard), and a correction should
+    /// never come as a surprise there.
+    private func showSpacePreview() {
+        guard let space = rows.last?.first(where: { $0.action == .space }) else { return }
+        // A snippet being edited has its own text; the preview is not about it.
+        if let spacePreview, !isEditingSnippet {
+            space.legend.text = "→ " + spacePreview
+            space.legend.textColor = palette.accent
+            // The Code style's bracket keys are in the accent color too, so
+            // an outline marks the one key that is about to change something.
+            space.layer.borderWidth = 2
+            space.layer.borderColor = palette.accent.resolvedColor(with: traitCollection).cgColor
+            space.accessibilityValue = "Changes the word to " + spacePreview
+        } else {
+            space.legend.text = spaceLegend
+            space.legend.textColor = palette.text
+            space.layer.borderWidth = 0
+            space.accessibilityValue = nil
+        }
+    }
+
     /// What Space will change the word being typed to, when that is known or
-    /// costs nothing to find. Otherwise nil for now: the bar keeps its usual
-    /// entries, and the answer is worked out once typing pauses.
+    /// costs nothing to find. Otherwise nil for now: the bar and the space
+    /// bar keep their usual look, and the answer is worked out once typing
+    /// pauses.
     private func pendingCorrectionWhenReady() -> (original: String, corrected: String)? {
         if engine.pendingCorrectionIsReady || correctionPreviewDelay <= .zero { return engine.pendingCorrection }
         let delay = correctionPreviewDelay
@@ -2822,7 +2880,9 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         // away even where the globe is hard to find.
         let nextKeyboard = UIAction(title: "Next keyboard", image: UIImage(systemName: "globe")) { [weak self] _ in self?.onNextKeyboard?() }
         var quick: [UIMenuElement] = [nextKeyboard]
-        if !isPreview {
+        // Dictate has its own button in the toolbar or the bar. The menu
+        // offers it only where neither shows one.
+        if !isPreview && !dictateButtonShown {
             quick.append(UIAction(title: "Dictate", image: UIImage(systemName: "mic")) { [weak self] _ in self?.startDictation() })
         }
         let switching = UIMenu(options: .displayInline, children: quick)
@@ -3001,6 +3061,7 @@ final class CodingKeyboardView: UIView, UIGestureRecognizerDelegate {
         engine.forgetDeclinedCorrections(); engine.endSnippetSession()
         pull = nil; hidePullLabel(); cancelTrackpad()
         barEntries = []; suggestionBar.show([])
+        spacePreview = nil; showSpacePreview()
         // Not resolved: the text is offered again while its request is current.
         pendingDictation = nil
         clearModifiers(); isScrubbing = false

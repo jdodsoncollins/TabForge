@@ -52,16 +52,54 @@ struct ProseInputTests {
         let older = try JSONDecoder().decode(KeyboardSettings.self, from: JSONSerialization.data(withJSONObject: record))
         #expect(older.toolbarKeys == ToolbarKey.defaults)
         #expect(older.autoCapitalize && older.periodShortcut && older.tipsShown == 0)
-        #expect(ToolbarKey.defaults.count < ToolbarKey.maximumCount)
+        #expect(ToolbarKey.defaults.count <= ToolbarKey.maximumCount)
+    }
+
+    @Test func dictateIsInTheDefaultToolbarBesideTheGear() throws {
+        // The toolbar draws the gear after its keys, so the last key sits beside it.
+        #expect(ToolbarKey.defaults.last == .dictate)
+        #expect(KeyboardSettings().toolbarKeys.contains(.dictate))
+        // A record that never chose its keys has none stored and gets Dictate.
+        let stored = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(KeyboardSettings())) as? [String: Any])
+        #expect(stored["selectedToolbarKeys"] == nil)
+        // A row the person chose stays as chosen, with or without Dictate.
+        var settings = KeyboardSettings()
+        settings.toolbarKeys = ToolbarKey.defaults.filter { $0 != .dictate }
+        let kept = try JSONDecoder().decode(KeyboardSettings.self, from: JSONEncoder().encode(settings))
+        #expect(!kept.toolbarKeys.contains(.dictate) && kept.toolbarKeys.count == 9)
+        settings.toolbarKeys = ToolbarKey.defaults
+        #expect(settings == KeyboardSettings())
+    }
+
+    @Test func aNarrowToolbarLeavesTheDefaultDictateKeyToTheGearMenu() {
+        // A 375 pt phone gives the toolbar 363 pt: eleven targets of 33 pt.
+        #expect(ToolbarKey.shown(ToolbarKey.defaults, width: 363) == ToolbarKey.defaults)
+        // 320 pt (Display Zoom, Slide Over) gives 308 pt: 28 pt each with
+        // Dictate, 30.8 pt without it.
+        let narrow = ToolbarKey.shown(ToolbarKey.defaults, width: 308)
+        #expect(narrow == ToolbarKey.defaults.filter { $0 != .dictate })
+        #expect(308 / Double(narrow.count + 1) >= ToolbarKey.minimumDefaultKeyWidth)
+        // The width where the eleventh target first fits.
+        #expect(ToolbarKey.shown(ToolbarKey.defaults, width: 329.9).count == 9)
+        #expect(ToolbarKey.shown(ToolbarKey.defaults, width: 330).count == 10)
+        // A row the person chose is shown as chosen, however narrow.
+        let chosen: [ToolbarKey] = [.escape, .tab, .control, .option, .command, .deleteLine, .left, .right, .nextKeyboard, .dictate]
+        #expect(ToolbarKey.shown(chosen, width: 308) == chosen)
+        // Never more than the toolbar holds.
+        #expect(ToolbarKey.shown(ToolbarKey.allCases, width: 1000).count == ToolbarKey.maximumCount)
+        #expect(ToolbarKey.shown([], width: 0).isEmpty)
     }
 
     @Test func toolbarGlobeIsOptionalAndSitsNextToSettings() throws {
         // The bottom row already has a globe; the toolbar's is an extra choice.
         #expect(!ToolbarKey.defaults.contains(.nextKeyboard))
         var settings = KeyboardSettings()
-        settings.toolbarKeys = [.nextKeyboard] + ToolbarKey.defaults
+        // The default row is full, so the globe takes a key's place: here
+        // Dictate's, which the gear menu then offers.
+        let withoutDictate = ToolbarKey.defaults.filter { $0 != .dictate }
+        settings.toolbarKeys = [.nextKeyboard] + withoutDictate
         // The toolbar draws the gear after these, so the globe sits beside it.
-        #expect(settings.toolbarKeys == ToolbarKey.defaults + [.nextKeyboard])
+        #expect(settings.toolbarKeys == withoutDictate + [.nextKeyboard])
         #expect(settings.toolbarKeys.count <= ToolbarKey.maximumCount)
         let decoded = try JSONDecoder().decode(KeyboardSettings.self, from: JSONEncoder().encode(settings))
         #expect(decoded.toolbarKeys.last == .nextKeyboard)

@@ -141,12 +141,14 @@ struct KeyboardThemeTests {
         keyboard.layoutIfNeeded()
         let toolbar = try #require(keyboard.subviews.first { $0.accessibilityIdentifier == "keyboard.toolbar" })
         let controls = toolbar.subviews.compactMap { $0 as? UIButton }.filter { !$0.isHidden }.sorted { $0.frame.minX < $1.frame.minX }
-        #expect(controls.count == 10)
+        // Dictate closes the default row, beside the gear, wherever eleven
+        // targets stay at least 30 pt wide. On the narrowest phone it is left
+        // to the gear menu, so the other ten keep their width.
+        let hasDictate = width >= 342
         #expect(controls.map(\.accessibilityIdentifier) == [
             "keyboard.escape", "keyboard.modifier.control", "keyboard.modifier.option", "keyboard.modifier.command",
-            "keyboard.deleteLine", "keyboard.arrow.left", "keyboard.arrow.down", "keyboard.arrow.up", "keyboard.arrow.right",
-            "keyboard.quickSettings"
-        ])
+            "keyboard.deleteLine", "keyboard.arrow.left", "keyboard.arrow.down", "keyboard.arrow.up", "keyboard.arrow.right"
+        ] + (hasDictate ? ["keyboard.toolbar.dictate"] : []) + ["keyboard.quickSettings"])
         for button in controls {
             #expect(button.frame.width >= 30 && button.frame.height == 44)
             #expect(toolbar.bounds.contains(button.frame))
@@ -159,6 +161,9 @@ struct KeyboardThemeTests {
         #expect(gear.menu?.children.contains { $0.title == "Code suggestions" } == true)
         #expect(gear.showsMenuAsPrimaryAction)
         #expect(!controls.contains { $0.accessibilityIdentifier == "keyboard.editingTools" })
+        // The gear menu offers Dictate only where the toolbar has no room for it.
+        let first = try #require(gear.menu?.children.first as? UIMenu)
+        #expect(first.children.map(\.title) == (hasDictate ? ["Next keyboard"] : ["Next keyboard", "Dictate"]))
     }
 
     @Test func escapeCommitsOnceAndDoesNotLoseHeldModifiersOnRelease() throws {

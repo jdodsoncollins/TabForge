@@ -53,7 +53,9 @@ struct UserVocabularyTests {
                     "pullGestures", "gestureMap", "barCalculator", "labFeatures"] {
             #expect(defaults[key] == nil, "\(key) should be absent by default")
         }
-        #expect(ToolbarKey.defaults.count == 9 && !ToolbarKey.defaults.contains(.dictate))
+        // Build 27 put Dictate in the default toolbar; the other nine are as in 1.2.
+        #expect(ToolbarKey.defaults.count == 10 && ToolbarKey.defaults.last == .dictate)
+        #expect(!ToolbarKey.defaults.contains(.paste) && !ToolbarKey.defaults.contains(.nextKeyboard))
     }
 
     @Test func newSettingsMergeBetweenAppAndKeyboard() {

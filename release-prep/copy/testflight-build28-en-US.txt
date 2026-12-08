@@ -1,0 +1,11 @@
+Build 28 shows the Dictate key only when Full Access is on, and explains two low-memory cases.
+
+Dictate: the microphone key in the top row, the microphone on the Everyday bar, the Dictate entry in the gear menu and the pull-down shortcut on M now appear only while Full Access is on. Before, with Full Access off, the key tried to open the TabForge app to record. Where iOS quietly refused, it did nothing and said nothing. With Full Access off, the last row of the gear menu now reads "Dictate needs Full Access"; tap it to see where to turn it on. Your toolbar row is kept as you arranged it, so the key comes back when you allow Full Access. The keyboard in the app's Playground still shows the key, and says where dictation starts.
+
+Low memory: on a device with too little memory to record in the keyboard, Dictate now says so before it opens the TabForge app, and the "Dictate inside the keyboard" switch says the same. If iOS runs low on memory while you are dictating, the recording stops, what it had heard so far is inserted, and the keyboard says why it stopped. Before, the strip vanished and the words were lost.
+
+Please try: with Full Access off, check that no microphone shows in either style and that the note is the last row of the gear menu. Then allow Full Access and check that the microphone returns.
+
+Everything else is as in build 27.
+
+Not yet proven on real devices: both low-memory messages, which the Simulator cannot produce in a keyboard, and dictation inside the keyboard itself.
